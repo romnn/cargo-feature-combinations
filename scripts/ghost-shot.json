@@ -1,5 +1,5 @@
 {
-    "theme": { "dark": "GitHub Dark Default", "light": "GitHub Light Default" },
+    "theme": { "dark": "default", "light": "default" },
     "window": true,
     "border": { "radius": 8, "width": 1, "color": "#3d444d" },
     "variants": { "light": { "border": { "color": "#d1d9e0" } } }

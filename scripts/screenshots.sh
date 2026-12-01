@@ -3,8 +3,9 @@
 # `summary` session that scripts/terminals.sh captures, so the README shows the same real output as
 # the documentation site.
 #
-# ghost-shot (https://github.com/romnn/ghost-shot) draws the session in a dark and a light terminal
-# theme, set in scripts/ghost-shot.json, and the same input always gives the same image.
+# ghost-shot (https://github.com/romnn/ghost-shot) draws the session in the dark and the light
+# variant of its `default` theme, which has the colors the documentation site shows sessions in, as
+# scripts/ghost-shot.json sets. The same input always gives the same image.
 # Run `task docs:screenshots`, which captures the sessions first.
 set -euo pipefail
 
