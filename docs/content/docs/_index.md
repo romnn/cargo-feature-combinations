@@ -6,12 +6,12 @@ description: Guides to cargo fc, from a first run to per-target and per-command 
 # Documentation
 
 The [README](https://github.com/romnn/cargo-feature-combinations#readme) covers installing
-`cargo fc`, its everyday commands and every configuration key; these pages go into each topic in
+`cargo-fc`, its everyday commands and every configuration key; these pages go into each topic in
 depth.
 
-- **[Getting started]({{< ref "getting-started.md" >}})** - install `cargo fc`, run a first matrix
+- **[Getting started]({{< ref "getting-started.md" >}})** - install `cargo-fc`, run a first matrix
   and read its summary.
-- **[Commands]({{< ref "commands/_index.md" >}})** - running cargo through `cargo fc`, output modes,
+- **[Commands]({{< ref "commands/_index.md" >}})** - running cargo through `cargo-fc`, output modes,
   the `matrix` subcommand and every flag.
 - **[Configuration]({{< ref "configuration/_index.md" >}})** - shape the matrix from `Cargo.toml`,
   per package, target and command.

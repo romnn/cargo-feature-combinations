@@ -23,7 +23,7 @@ A single `cargo fc check` then visits every feature combination on every target:
 ## Install zig and cargo-zigbuild
 
 `cargo check` and `cargo clippy` run build scripts, and crates such as `ring`, `zstd-sys` or
-`openssl-sys` compile C for the target there, which fails without a cross C toolchain. `cargo fc`
+`openssl-sys` compile C for the target there, which fails without a cross C toolchain. `cargo-fc`
 therefore builds every non-host target with [`cargo-zigbuild`]({{< ref "../targets/drivers.md" >}}),
 which uses zig as that toolchain. Install both on the runner; the host target still builds with
 plain `cargo`.

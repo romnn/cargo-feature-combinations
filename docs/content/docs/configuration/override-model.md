@@ -56,7 +56,7 @@ Patches apply in order: **override (or base), then remove, then add.** If a valu
 
 | Setting | ws | ws·target | ws·sub | ws·tgt·sub | pkg | pkg·target | pkg·sub | pkg·tgt·sub |
 |---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
-| `cargo fc` flags | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `cargo-fc` flags | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | feature matrix |  |  |  |  | ✓ | ✓ | ✓ | ✓ |
 | `exclude_packages` | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
 | `targets` (the list) | ✓ |  | ✓ |  | ✓ |  | ✓ |  |
@@ -99,7 +99,7 @@ For the feature-matrix keys, the package-scope layers apply broad-to-narrow (lat
 3. matching `target.'cfg(...)'`
 4. matching `target.'cfg(...)'.subcommands.<cmd>`
 
-`cargo fc` flags follow the analogous broad-to-narrow order across workspace and package scopes; see [Flag defaults in config]({{< ref "flags.md" >}}). CLI flags always win last.
+`cargo-fc` flags follow the analogous broad-to-narrow order across workspace and package scopes; see [Flag defaults in config]({{< ref "flags.md" >}}). CLI flags always win last.
 
 ---
 

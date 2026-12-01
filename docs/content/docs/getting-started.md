@@ -6,7 +6,7 @@ description: Install cargo fc, run a first command across every feature combinat
 
 # Getting started
 
-`cargo fc` runs a cargo command once for every combination of a crate's features and prints one
+`cargo-fc` runs a cargo command once for every combination of a crate's features and prints one
 summary of the results. This page takes you from installing it to a first run, and to the first
 change in what it runs.
 
@@ -37,7 +37,7 @@ cargo install --locked cargo-feature-combinations
 nix-shell --packages cargo-feature-combinations
 ```
 
-The Nix package is maintained by the community, not by the author of `cargo fc`.
+The Nix package is maintained by the community, not by the author of `cargo-fc`.
 
 {{< /tab >}}
 {{< /tabs >}}
@@ -61,7 +61,7 @@ From any crate or workspace, put `fc` between `cargo` and the command:
 cargo fc check
 ```
 
-`cargo fc` works out the combinations of each package's features, runs `cargo check` for each one,
+`cargo-fc` works out the combinations of each package's features, runs `cargo check` for each one,
 and prints a summary. Here a workspace's `loader` package has a warning in its plain build and an
 `experimental` feature that does not compile; `--summary-only` hides cargo's own output and leaves
 the progress and the summary:
@@ -71,7 +71,7 @@ the progress and the summary:
 Each summary row is one combination: `PASS`, `WARN` or `FAIL`, the package, its error and warning
 counts, and the features it enabled. Both rows with `experimental` fail, so that feature is broken
 whatever it is combined with. `features = []` is the build with no features at all, since
-`cargo fc` passes `--no-default-features` to every invocation and then enables the row's features.
+`cargo-fc` passes `--no-default-features` to every invocation and then enables the row's features.
 The command exits with a non-zero status when any combination fails.
 
 ## 3. Run other commands
@@ -85,7 +85,7 @@ $ cargo fc build --all-targets
 $ cargo fc check -p engine
 ```
 
-`cargo fc` manages only `--features`, `--all-features` and `--no-default-features` itself, because
+`cargo-fc` manages only `--features`, `--all-features` and `--no-default-features` itself, because
 they make up the matrix. [Running commands]({{< ref "commands/running-commands.md" >}}) covers
 packages, toolchains and cargo aliases.
 

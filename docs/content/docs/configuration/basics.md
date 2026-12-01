@@ -44,7 +44,7 @@ target and subcommand sections it is rejected.
 
 ## Other names for the table
 
-Besides `cargo-fc`, `cargo fc` reads the same table under three other names, in `package.metadata`
+Besides `cargo-fc`, `cargo-fc` reads the same table under three other names, in `package.metadata`
 and `workspace.metadata` alike:
 
 - `[package.metadata.cargo-feature-combinations]`
@@ -60,7 +60,7 @@ Not every setting is meaningful in every scope. The feature-matrix keys, for ins
 
 | Setting | Workspace | Package |
 |---|:--:|:--:|
-| `cargo fc` flag defaults | ✓ | ✓ |
+| `cargo-fc` flag defaults | ✓ | ✓ |
 | Feature-matrix keys (`exclude_features`, `only_features`, …) |  | ✓ |
 | `exclude_packages` | ✓ |  |
 | `targets` (target list) | ✓ | ✓ |

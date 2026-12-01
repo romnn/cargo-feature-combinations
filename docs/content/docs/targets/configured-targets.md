@@ -58,7 +58,7 @@ For a command that supports targets, each package's target is resolved as:
 
 ## The host target runs as a plain build
 
-When a configured list names the host, `cargo fc` runs that target the way a bare `cargo check` would: no `--target` flag, and plain `cargo` as the [driver]({{< ref "drivers.md" >}}).
+When a configured list names the host, `cargo-fc` runs that target the way a bare `cargo check` would: no `--target` flag, and plain `cargo` as the [driver]({{< ref "drivers.md" >}}).
 
 The flag would change nothing about *what* is built — Cargo already defaults to the host — but it changes *where* and *how*. Output moves from `target/debug` into `target/<triple>/`, so an ordinary `cargo build` in the same workspace can reuse none of it, and Cargo stops applying `build.rustflags` to build scripts and proc macros, fingerprinting those units differently from every other build in that directory. Listing your host among `targets` would otherwise cost a second full copy of the host build.
 
@@ -91,7 +91,7 @@ The same table overrides built-in defaults — for example, lint every target bu
 expand_targets = false
 ```
 
-Well-known plugins (`nextest`, `audit`, `deny`, `machete`, `udeps`, `leptos`, …) have their capability hint suppressed to avoid noise; this does not grant capability. Opt in or out explicitly with the same `subcommands.<name>` table. If configured targets exist but the command lacks the capability, `cargo fc` warns once and falls back to the single effective target; an explicit `expand_targets = false` is quiet.
+Well-known plugins (`nextest`, `audit`, `deny`, `machete`, `udeps`, `leptos`, …) have their capability hint suppressed to avoid noise; this does not grant capability. Opt in or out explicitly with the same `subcommands.<name>` table. If configured targets exist but the command lacks the capability, `cargo-fc` warns once and falls back to the single effective target; an explicit `expand_targets = false` is quiet.
 
 > [!CAUTION]
 > **`test` and `run` execute the binary.** The `targets` list is shared by all target-capable commands, but `test`/`run` **run** the produced binary and can't execute a foreign target. Keep them host-only — narrow with `--target` or `--no-targets`. Every other command still runs build scripts, which compile C for the target in crates such as `ring`, `zstd-sys` or `openssl-sys`, so a foreign target needs the [cross C toolchain]({{< ref "drivers.md" >}}) that `cargo-zigbuild` supplies.

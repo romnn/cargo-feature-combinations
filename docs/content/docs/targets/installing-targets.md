@@ -6,7 +6,7 @@ weight: 3
 
 # Installing missing targets
 
-By default `cargo fc` does not mutate the Rust toolchain. If a configured target's `rustup` component isn't installed, the build for that target fails as it normally would.
+By default `cargo-fc` does not mutate the Rust toolchain. If a configured target's `rustup` component isn't installed, the build for that target fails as it normally would.
 
 ## Opt in per invocation
 

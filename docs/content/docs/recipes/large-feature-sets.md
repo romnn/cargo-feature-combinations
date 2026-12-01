@@ -10,7 +10,7 @@ weight: 4
 
 {{< cargofile "docs/recipes/large-feature-sets" >}}
 
-Instead of one powerset over all six features, `cargo fc` builds a **sub-matrix per group** and merges them: the formats are varied among themselves, the codecs among themselves — but the two are never crossed. A combination appearing in more than one group is kept once.
+Instead of one powerset over all six features, `cargo-fc` builds a **sub-matrix per group** and merges them: the formats are varied among themselves, the codecs among themselves — but the two are never crossed. A combination appearing in more than one group is kept once.
 
 This turns multiplicative growth into additive growth. The full powerset would be 2⁶ = 64 combinations; the isolated sets reduce it to 2³ + 2³ − 1 = 15 (the shared empty set is merged):
 
@@ -18,7 +18,7 @@ This turns multiplicative growth into additive growth. The full powerset would b
 
 ## When to raise the safety limit
 
-`cargo fc` refuses to generate more than `max_combinations` (default `100000`). If you have a legitimately large but bounded matrix, raise it:
+`cargo-fc` refuses to generate more than `max_combinations` (default `100000`). If you have a legitimately large but bounded matrix, raise it:
 
 ```toml
 [package.metadata.cargo-fc]

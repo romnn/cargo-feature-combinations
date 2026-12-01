@@ -61,13 +61,13 @@ Most boolean flags can also be set as [defaults in `Cargo.toml`]({{< ref "../con
 | `CARGO` | Program used for plain Cargo invocations. Set in child processes to the `+toolchain` cargo when an override is given, unless child `env` config overrides it. |
 | `CARGO_DRIVER` | Set in child processes to the resolved driver unless child `env` config or CLI overrides it. |
 | `RUSTUP_TOOLCHAIN` | Set in child processes to the `+toolchain` override unless child `env` config overrides it. |
-| `CARGO_FC_VERBOSE` | Boolean default for verbose `cargo fc` headers. |
+| `CARGO_FC_VERBOSE` | Boolean default for verbose `cargo-fc` headers. |
 
 ## Notes
 
 - Cargo-fc boolean flags take an optional inline value: `--summary-only` means `--summary-only=true`, and `--summary-only=false` turns a `Cargo.toml` default back off for one invocation. `no`, `off`, and `0` are accepted alongside `false` (and `yes`/`on`/`1` alongside `true`). There are no `--no-<flag>` spellings — those tokens belong to cargo (`--no-fail-fast` for `test`, `--no-dedupe` for `tree`) and cargo-fc forwards them untouched.
 - Switches with no configurable default — `--workspace`, `--pretty`, `--help`, `--version` — take no value. `--pretty` belongs to `cargo fc matrix` and must follow that subcommand.
 - `--dedupe` implies `--diagnostics-only`. Setting `--dedupe` together with `diagnostics_only = false` in config is rejected as contradictory.
-- Everything after `--` is forwarded to the invoked program and never interpreted by `cargo fc`. `cargo fc matrix` and `cargo fc version` invoke nothing, so they reject `--` instead of dropping what follows it.
+- Everything after `--` is forwarded to the invoked program and never interpreted by `cargo-fc`. `cargo fc matrix` and `cargo fc version` invoke nothing, so they reject `--` instead of dropping what follows it.
 - Cargo's lockfile flags (`--frozen`, `--locked`, `--offline`) are forwarded to every cargo invocation **and** applied to the initial `cargo metadata` discovery, so `--locked` cannot be defeated by the metadata step updating `Cargo.lock`. `cargo fc matrix` accepts them for the metadata step alone.
 - `--env` requires `KEY=VALUE`, split at the first `=`; `KEY=` sets an empty value.

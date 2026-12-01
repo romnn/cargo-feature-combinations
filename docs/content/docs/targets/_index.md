@@ -7,13 +7,13 @@ collapsed: true
 
 # Targets and cross-compilation
 
-By default `cargo fc` runs for a single target — the same one Cargo would pick. You can instead declare a list of target triples and turn each run into a full matrix of:
+By default `cargo-fc` runs for a single target — the same one Cargo would pick. You can instead declare a list of target triples and turn each run into a full matrix of:
 
 ```text
 selected packages × effective targets × feature combinations
 ```
 
-With `targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]` declared in `Cargo.toml`, a single `cargo fc` run checks every feature combination on every target:
+With `targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]` declared in `Cargo.toml`, a single `cargo-fc` run checks every feature combination on every target:
 
 {{< terminal "targets" >}}
 

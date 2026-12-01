@@ -64,7 +64,7 @@ cargo fc --errors-only check
 
 ## Pruning: `--show-pruned` and `--prune-implied`
 
-`cargo fc` prunes redundant feature combinations by default (you never need to enable this). `--show-pruned` includes them in the summary marked `SKIP`; `--prune-implied=false` disables pruning for the run:
+`cargo-fc` prunes redundant feature combinations by default (you never need to enable this). `--show-pruned` includes them in the summary marked `SKIP`; `--prune-implied=false` disables pruning for the run:
 
 ```sh
 cargo fc --show-pruned check

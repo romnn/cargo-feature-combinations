@@ -18,7 +18,7 @@ cargo fc doc
 
 ## Forwarded arguments
 
-Every cargo argument is passed through **except** the three that would conflict with the matrix `cargo fc` builds for you:
+Every cargo argument is passed through **except** the three that would conflict with the matrix `cargo-fc` builds for you:
 
 - `--features`
 - `--all-features`
@@ -36,7 +36,7 @@ cargo fc check -p my-crate --all-targets
 cargo fc test --release -- --nocapture
 ```
 
-Arguments after `--` are passed to the invoked program (for example the test binary), never interpreted by `cargo fc`.
+Arguments after `--` are passed to the invoked program (for example the test binary), never interpreted by `cargo-fc`.
 
 ## Running only maximal feature sets
 
@@ -78,7 +78,7 @@ being tested. Keep ordinary `cargo fc check`, `clippy`, and `test` runs for that
 
 ## Package selection
 
-In a workspace, `cargo fc` runs the selected packages. Use cargo's own selection flags:
+In a workspace, `cargo-fc` runs the selected packages. Use cargo's own selection flags:
 
 ```sh
 # One package
@@ -99,7 +99,7 @@ cargo +nightly fc check
 cargo fc +nightly check
 ```
 
-`cargo fc` resolves the override through `rustup` and pins every invocation to that toolchain via `RUSTUP_TOOLCHAIN` and `CARGO`, so the toolchain also reaches `rustc`, any [build driver]({{< ref "../targets/drivers.md" >}}), and the Cargo a wrapper alias spawns. A child `env` setting for either variable wins. When `cargo fc` installs missing target components (see [Installing missing targets]({{< ref "../targets/installing-targets.md" >}})), it passes the same override to `rustup`.
+`cargo-fc` resolves the override through `rustup` and pins every invocation to that toolchain via `RUSTUP_TOOLCHAIN` and `CARGO`, so the toolchain also reaches `rustc`, any [build driver]({{< ref "../targets/drivers.md" >}}), and the Cargo a wrapper alias spawns. A child `env` setting for either variable wins. When `cargo-fc` installs missing target components (see [Installing missing targets]({{< ref "../targets/installing-targets.md" >}})), it passes the same override to `rustup`.
 
 Because the token never has to survive as an argument, the second form works from a cargo alias body — which the first form cannot do, since `rustup` only reads `+toolchain` from the very first argument, long before the alias is expanded:
 
@@ -118,9 +118,9 @@ An unknown toolchain is an error rather than a silent fallback to the current on
 
 ## Built-in commands and aliases
 
-`cargo fc` recognizes these built-in cargo commands, including their short aliases: `build` (`b`), `check` (`c`), `clippy`, `doc` (`d`), `test` (`t`), and `run` (`r`). Recognized commands automatically gain capabilities such as [configured targets]({{< ref "../targets/configured-targets.md" >}}).
+`cargo-fc` recognizes these built-in cargo commands, including their short aliases: `build` (`b`), `check` (`c`), `clippy`, `doc` (`d`), `test` (`t`), and `run` (`r`). Recognized commands automatically gain capabilities such as [configured targets]({{< ref "../targets/configured-targets.md" >}}).
 
-`cargo fc` also resolves aliases from your `.cargo/config.toml` before running. If an alias expands to a built-in, it inherits that built-in's behavior:
+`cargo-fc` also resolves aliases from your `.cargo/config.toml` before running. If an alias expands to a built-in, it inherits that built-in's behavior:
 
 ```toml
 # .cargo/config.toml
