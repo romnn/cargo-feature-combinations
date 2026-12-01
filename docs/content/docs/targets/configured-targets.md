@@ -94,7 +94,7 @@ expand_targets = false
 Well-known plugins (`nextest`, `audit`, `deny`, `machete`, `udeps`, `leptos`, …) have their capability hint suppressed to avoid noise; this does not grant capability. Opt in or out explicitly with the same `subcommands.<name>` table. If configured targets exist but the command lacks the capability, `cargo fc` warns once and falls back to the single effective target; an explicit `expand_targets = false` is quiet.
 
 > [!CAUTION]
-> **`test` and `run` execute the binary.** The `targets` list is shared by all target-capable commands, but `check`/`clippy` only need the target's `rustc`, while `test`/`run` **run** the produced binary and can't execute a foreign target. Keep them host-only — narrow with `--target` or `--no-targets`.
+> **`test` and `run` execute the binary.** The `targets` list is shared by all target-capable commands, but `test`/`run` **run** the produced binary and can't execute a foreign target. Keep them host-only — narrow with `--target` or `--no-targets`. Every other command still runs build scripts, which compile C for the target in crates such as `ring`, `zstd-sys` or `openssl-sys`, so a foreign target needs the [cross C toolchain]({{< ref "drivers.md" >}}) that `cargo-zigbuild` supplies.
 
 ## Per-target package selection
 
@@ -115,6 +115,11 @@ exclude_packages = { add = ["wasm-app"] }
 
 `--aggregate-targets` batches a combination's compatible configured targets into a single Cargo invocation (one `--target` per target) instead of one invocation per target. It's faster on many-core machines and reports results per target group. It falls back to serial execution for `run` and pruned summaries. Different resolved [drivers]({{< ref "drivers.md" >}}) or [child environments]({{< ref "../configuration/environment.md" >}}) split into separate aggregate invocations.
 
-Each row now covers a combination's whole target group — note `targets = [...]` (plural), and one invocation per combination instead of one per target:
+Targets join a group only when they build with the same driver. In this example the host target
+builds with plain `cargo` and `wasm32-unknown-unknown` with `cargo-zigbuild`, the default drivers,
+so each combination still runs once per target, now one combination after the other:
 
 {{< terminal "aggregate-targets" >}}
+
+When the targets share a driver, as with `driver = "cargo"` in a workspace without C dependencies,
+each row covers a combination's whole target group, shown as `targets = [...]`.

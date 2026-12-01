@@ -20,9 +20,17 @@ A single `cargo fc check` then visits every feature combination on every target:
 
 (Add more triples — `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, … — to the `targets` list as needed.)
 
+## Install zig and cargo-zigbuild
+
+`cargo check` and `cargo clippy` run build scripts, and crates such as `ring`, `zstd-sys` or
+`openssl-sys` compile C for the target there, which fails without a cross C toolchain. `cargo fc`
+therefore builds every non-host target with [`cargo-zigbuild`]({{< ref "../targets/drivers.md" >}}),
+which uses zig as that toolchain. Install both on the runner; the host target still builds with
+plain `cargo`.
+
 ## Keep host-executing commands host-only
 
-`check` and `clippy` only need each target's `rustc`, so they cross-compile fine. `test` and `run` execute the binary and can't run a foreign target — keep them host-only:
+`test` and `run` execute the binary and can't run a foreign target, so keep them host-only:
 
 ```toml
 [workspace.metadata.cargo-fc.subcommands.test]
@@ -36,15 +44,25 @@ expand_targets = false
 - uses: dtolnay/rust-toolchain@stable
   with:
     targets: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, wasm32-unknown-unknown
+- uses: jdx/mise-action@v5
+  with:
+    install: false
+- run: mise use --global zig github:rust-cross/cargo-zigbuild
 - uses: romnn/cargo-feature-combinations@main
 - run: cargo fc clippy
 ```
 
 A single `cargo fc clippy` iterates every configured target and feature combination.
 
-## Native-C dependencies
+## Pure-Rust workspaces
 
-If a target pulls in native-C build dependencies, `cargo fc` uses [`cargo-zigbuild`]({{< ref "../targets/drivers.md" >}}) automatically for non-host targets. Install `zig` and `cargo-zigbuild` on the runner, or override the driver.
+A workspace whose dependencies are all pure Rust compiles no C, so it can skip zig and build every
+target with plain `cargo`:
+
+```toml
+[workspace.metadata.cargo-fc]
+driver = "cargo"
+```
 
 ## Features that can't cross-compile
 
