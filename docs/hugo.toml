@@ -1,5 +1,5 @@
 baseURL = 'https://romnn.github.io/cargo-feature-combinations/'
-title = 'cargo-fc'
+title = 'cargo-feature-combinations'
 locale = 'en-us'
 
 disablePathToLower = true

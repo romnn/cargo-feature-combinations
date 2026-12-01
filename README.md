@@ -1,4 +1,4 @@
-<h1 align="center">cargo-fc</h1>
+<h1 align="center">cargo-feature-combinations</h1>
 
 <p align="center">Run cargo commands for every combination of features.</p>
 

@@ -1,5 +1,5 @@
 ---
-title: cargo-fc
+title: cargo-feature-combinations
 description: A cargo subcommand that runs a cargo command for every combination of a crate's features and reports which combinations fail.
 toc: false
 intro:
