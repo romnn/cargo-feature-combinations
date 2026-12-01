@@ -142,7 +142,7 @@ cargo +nightly fc udeps --maximal-features --all-targets
 `cargo fc` reads two tables:
 
 - **`[package.metadata.cargo-fc]`** in a crate's `Cargo.toml`.
-- **`[workspace.metadata.cargo-fc]`** in the workspace root.
+- **`[workspace.metadata.cargo-fc]`** in the workspace root's `Cargo.toml`.
 
 A feature or package name that does not exist fails before anything runs.
 
