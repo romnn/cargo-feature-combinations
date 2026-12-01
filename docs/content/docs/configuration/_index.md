@@ -17,7 +17,7 @@ Read these in order the first time:
 4. **[Per-target configuration]({{< ref "per-target.md" >}})** — vary the matrix by target triple with `cfg(...)` selectors.
 5. **[Per-command configuration]({{< ref "per-command.md" >}})** — vary the matrix by cargo subcommand.
 6. **[Child-process environment]({{< ref "environment.md" >}})** — set or remove variables per package, target, and command.
-7. **[Flag defaults in config]({{< ref "flags.md" >}})** — set `cargo-fc` flag defaults.
+7. **[Flag defaults in config]({{< ref "flags.md" >}})** — set `cargo fc` flag defaults.
 
 > [!TIP]
 > If you just want a working snippet for a specific situation, the [Recipes]({{< ref "../recipes/_index.md" >}}) section has copy-paste configurations for common scenarios.

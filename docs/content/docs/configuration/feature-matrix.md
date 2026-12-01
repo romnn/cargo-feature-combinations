@@ -1,6 +1,6 @@
 ---
 title: Shaping the feature matrix
-description: Every key that removes, restricts, pins or groups feature combinations, and how cargo-fc prunes redundant ones.
+description: Every key that removes, restricts, pins or groups feature combinations, and how cargo fc prunes redundant ones.
 weight: 2
 ---
 
@@ -204,7 +204,7 @@ This is the most direct way to say "only ever test these specific configurations
 
 ## `isolated_feature_sets`
 
-For a crate whose features fall into **independent groups** that never interact. Instead of one powerset over all features, `cargo-fc` builds a sub-matrix per group and merges them (a combination appearing in more than one group is kept once).
+For a crate whose features fall into **independent groups** that never interact. Instead of one powerset over all features, `cargo fc` builds a sub-matrix per group and merges them (a combination appearing in more than one group is kept once).
 
 For example, a serialization crate that supports several **formats** and, independently, several **compression** codecs. The two axes are orthogonal — the format code doesn't care which codec is enabled — so cross-testing every format subset against every codec subset adds no coverage:
 
@@ -237,7 +237,7 @@ no_empty_feature_set = true
 
 ## `max_combinations`
 
-`cargo-fc` fails if it would generate more than a safety limit (default `100000`) of combinations. Raise it when you legitimately need more:
+`cargo fc` fails if it would generate more than a safety limit (default `100000`) of combinations. Raise it when you legitimately need more:
 
 ```toml
 max_combinations = 250000
@@ -265,7 +265,7 @@ requires-gpu = false
 
 ## Automatic pruning
 
-Some features imply others. When a `full` feature enables both `json` and `yaml`, a combination like `{full, json}` resolves — after Cargo's feature unification — to the same effective set as `{full}` alone. `cargo-fc` drops the redundant combination automatically, so it isn't checked twice.
+Some features imply others. When a `full` feature enables both `json` and `yaml`, a combination like `{full, json}` resolves — after Cargo's feature unification — to the same effective set as `{full}` alone. `cargo fc` drops the redundant combination automatically, so it isn't checked twice.
 
 Enabling a feature of an optional dependency counts too: Cargo turns on the dependency's own feature with it, so with `tls = ["foo/bar"]`, `{foo, tls}` is equivalent to `{tls}`. The weak form `foo?/bar` enables nothing on its own. A dependency declared only under `[target.'cfg(...)'.dependencies]` is left out, because Cargo turns on its feature only for the targets where the dependency applies.
 

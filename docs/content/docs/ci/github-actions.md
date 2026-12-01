@@ -1,6 +1,6 @@
 ---
 title: GitHub Actions
-description: GitHub Actions workflows that run cargo-fc in one job or fan the matrix out into a job per combination.
+description: GitHub Actions workflows that run cargo fc in one job or fan the matrix out into a job per combination.
 weight: 1
 ---
 
@@ -126,5 +126,5 @@ Add `--aggregate-targets` to batch each combination's targets into one Cargo inv
 
 ## The setup action
 
-`romnn/cargo-feature-combinations@main` downloads the latest released binary and puts `cargo-fc`
+`romnn/cargo-feature-combinations@main` downloads the latest released binary and puts `cargo fc`
 on the `PATH`.

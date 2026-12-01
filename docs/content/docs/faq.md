@@ -1,6 +1,6 @@
 ---
 title: FAQ and troubleshooting
-description: Answers to common questions and fixes for common problems with cargo-fc.
+description: Answers to common questions and fixes for common problems with cargo fc.
 weight: 9
 ---
 
@@ -8,11 +8,11 @@ weight: 9
 
 ## How is this different from `--all-features`?
 
-`--all-features` enables every feature at once — a single configuration. `cargo-fc` runs *many* configurations: the combinations of your features. That's what catches a conflict between two features that each work alone but not together, or a crate that breaks with `--no-default-features`.
+`--all-features` enables every feature at once — a single configuration. `cargo fc` runs *many* configurations: the combinations of your features. That's what catches a conflict between two features that each work alone but not together, or a crate that breaks with `--no-default-features`.
 
 ## How is this different from `cargo-all-features`?
 
-Both explore feature combinations. `cargo-fc` adds a single readable summary, diagnostics de-duplication, automatic pruning of redundant combinations, a JSON `matrix` for CI, per-target and per-command configuration, and driver-based cross-compilation. The `skip_optional_dependencies` behavior is intentionally compatible.
+Both explore feature combinations. `cargo fc` adds a single readable summary, diagnostics de-duplication, automatic pruning of redundant combinations, a JSON `matrix` for CI, per-target and per-command configuration, and driver-based cross-compilation. The `skip_optional_dependencies` behavior is intentionally compatible.
 
 ## My matrix is huge / I hit `max_combinations`.
 
@@ -47,11 +47,11 @@ Diagnostics-only needs a command that emits rustc JSON diagnostics (`build`, `ch
 
 ## A configured target isn't installed.
 
-By default `cargo-fc` won't touch the toolchain. Preinstall the target with `rustup target add`, or pass [`--install-missing-targets`]({{< ref "targets/installing-targets.md" >}}).
+By default `cargo fc` won't touch the toolchain. Preinstall the target with `rustup target add`, or pass [`--install-missing-targets`]({{< ref "targets/installing-targets.md" >}}).
 
 ## The driver `cargo-zigbuild` is missing.
 
-`cargo-fc` builds every non-host target with `cargo-zigbuild` so native-C deps cross-compile. Install `zig` and `cargo-zigbuild`, or force plain cargo with `--driver cargo` (or `driver = "cargo"` in config). See [Build drivers]({{< ref "targets/drivers.md" >}}).
+`cargo fc` builds every non-host target with `cargo-zigbuild` so native-C deps cross-compile. Install `zig` and `cargo-zigbuild`, or force plain cargo with `--driver cargo` (or `driver = "cargo"` in config). See [Build drivers]({{< ref "targets/drivers.md" >}}).
 
 ## `CARGO_BUILD_TARGET` is being ignored.
 

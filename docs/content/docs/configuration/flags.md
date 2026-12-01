@@ -1,12 +1,12 @@
 ---
 title: Flag defaults in config
-description: Make cargo-fc flags such as dedupe or fail_fast defaults in Cargo.toml, and how those defaults resolve.
+description: Make cargo fc flags such as dedupe or fail_fast defaults in Cargo.toml, and how those defaults resolve.
 weight: 7
 ---
 
 # Flag defaults in config
 
-Most `cargo-fc` boolean flags can be set as defaults in `Cargo.toml`, using the flag name with `_` instead of `-`. Explicit CLI flags still win for a single invocation.
+Most `cargo fc` boolean flags can be set as defaults in `Cargo.toml`, using the flag name with `_` instead of `-`. Explicit CLI flags still win for a single invocation.
 
 ```toml
 [workspace.metadata.cargo-fc]
@@ -63,7 +63,7 @@ Flags resolve broad-to-narrow, with CLI flags last:
 4. matching package target config
 5. explicit CLI flags
 
-At each config level, a matching `subcommands.<name>` table is applied **after** that level's plain flags, so command-specific defaults override broader ones. Alias config for the raw command token wins; otherwise `cargo-fc` uses the resolved alias target.
+At each config level, a matching `subcommands.<name>` table is applied **after** that level's plain flags, so command-specific defaults override broader ones. Alias config for the raw command token wins; otherwise `cargo fc` uses the resolved alias target.
 
 ## Diagnostics safety
 

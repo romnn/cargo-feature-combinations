@@ -14,12 +14,12 @@ intro:
 {{< terminal "summary" >}}
 
 A workspace whose `loader` package has one warning and an `experimental` feature that does not
-compile: `cargo-fc` checks all four combinations and finds the two that fail, `[experimental]` and
+compile: `cargo fc` checks all four combinations and finds the two that fail, `[experimental]` and
 `[experimental, validation]`.
 
 ## How it works
 
-1. `cargo-fc` reads each package's features and makes every combination of them, from none to all.
+1. `cargo fc` reads each package's features and makes every combination of them, from none to all.
 2. It runs your cargo command once per combination, with `--no-default-features` and that
    combination's `--features`.
 3. It prints one summary and exits with an error when any combination fails.

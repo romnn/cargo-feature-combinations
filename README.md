@@ -52,11 +52,11 @@
         />
     </picture>
     <br />
-    <code>cargo-fc</code> checks all four combinations of two features and finds the two that fail.
+    <code>cargo fc</code> checks all four combinations of two features and finds the two that fail.
     <br /><br />
 </p>
 
-`cargo-fc` runs a cargo command once for every combination of a crate's features and prints one
+`cargo fc` runs a cargo command once for every combination of a crate's features and prints one
 summary. A crate can compile with its defaults and still fail with `--no-default-features`, or only
 when two features are enabled together; `cargo check` tries one combination and misses both.
 
@@ -78,8 +78,7 @@ nix-shell --packages cargo-feature-combinations
 cargo install --locked cargo-feature-combinations
 ```
 
-`cargo-fc` is the short name of `cargo-feature-combinations`. Both commands are installed, so
-`cargo feature-combinations check` works as well as `cargo fc check`.
+`cargo fc` is short for `cargo feature-combinations`, the long spelling, which works as well.
 
 ## Example
 
@@ -90,7 +89,7 @@ cargo install --locked cargo-feature-combinations
     ```
 
     Every invocation starts with `--no-default-features` and enables one combination's features, so
-    the empty combination builds with no features at all. `cargo-fc` exits with an error when any
+    the empty combination builds with no features at all. `cargo fc` exits with an error when any
     combination fails.
 
 2. Configure the matrix in the package's `Cargo.toml` when not every combination makes sense. For
@@ -109,7 +108,7 @@ covers the other ways to shape it, such as skipping features, requiring them or 
 ## Commands
 
 Every cargo argument is passed along, except `--all-features`, `--features` and
-`--no-default-features`, which `cargo-fc` sets itself:
+`--no-default-features`, which `cargo fc` sets itself:
 
 ```bash
 # Run tests, and stop at the first failing combination
@@ -139,7 +138,7 @@ and [GitHub Actions](https://romnn.github.io/cargo-feature-combinations/docs/ci/
 
 ## Configuration
 
-`cargo-fc` reads `[package.metadata.cargo-fc]` in a crate's `Cargo.toml` and
+`cargo fc` reads `[package.metadata.cargo-fc]` in a crate's `Cargo.toml` and
 `[workspace.metadata.cargo-fc]` in the workspace root. A feature or package name that does not
 exist fails before anything runs.
 
@@ -202,7 +201,7 @@ targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
 # for other targets.
 driver = "cargo-zigbuild"
 
-# Environment variables for each cargo process `cargo-fc` starts.
+# Environment variables for each cargo process `cargo fc` starts.
 env = { add = { RUST_BACKTRACE = "1" }, remove = ["OPENSSL_DIR"] }
 
 # Defaults for the command-line flags, spelled with `_` instead of `-`.
