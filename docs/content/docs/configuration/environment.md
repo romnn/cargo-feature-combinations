@@ -48,9 +48,11 @@ A bare map is deliberately rejected:
 env = { RUST_BACKTRACE = "1" }
 ```
 
-Variable names must be nonempty and may not contain `=` or NUL. Values are
-literal strings, may be empty, and may not contain NUL. Cargo-fc does not
-interpolate `${VAR}` or resolve relative paths.
+Names and values have their own rules:
+
+- **Variable names** must be nonempty and may not contain `=` or NUL.
+- **Values** are literal strings, may be empty, and may not contain NUL. Cargo-fc does not
+  interpolate `${VAR}` or resolve relative paths.
 
 ## Precedence and inheritance
 

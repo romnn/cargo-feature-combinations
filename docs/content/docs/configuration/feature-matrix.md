@@ -80,10 +80,10 @@ each independent-feature subset crossed with no backend, CUDA, Core ML, or
 WebGPU. A newly added feature remains visible automatically; a newly added
 backend also varies freely until it is deliberately added to the group.
 
-Multiple groups are allowed but must be disjoint. `include_feature_sets` can
-still add an exact combination containing
-multiple group members, while a non-empty `allow_feature_sets` remains the
-complete matrix and ignores the groups.
+Multiple groups are allowed but must be disjoint. Two keys are not bound by the groups:
+
+- **`include_feature_sets`** can still add an exact combination containing multiple group members.
+- **`allow_feature_sets`**, when non-empty, remains the complete matrix and ignores the groups.
 
 If `include_features` pins a group member, that member becomes the only group
 choice — pinned features are added to every combination, so this holds even
@@ -130,9 +130,10 @@ exclude_feature_sets = [
 ]
 ```
 
-Together these keys make every combination enable exactly one backend. `[]`
-and `[logging]` are dropped, while `[rustls-webpki-roots]`, `[default]`, and
-`[logging, native-tls]` stay.
+Together these keys make every combination enable exactly one backend:
+
+- **`[]` and `[logging]`** are dropped.
+- **`[rustls-webpki-roots]`, `[default]` and `[logging, native-tls]`** stay.
 
 The `exclude_feature_sets` entries are needed because
 `mutually_exclusive_features` only looks at the features a combination names,
@@ -140,16 +141,19 @@ not at the features they imply. Without them, `[native-tls, rustls-webpki-roots]
 would stay and enable both backends. Add an entry whenever a new feature
 implies a group member.
 
-With several groups, a combination must meet every one of them. Like the
-exclusion rules, the groups do not filter `include_feature_sets`, and a
-non-empty `allow_feature_sets` remains the complete matrix and ignores them.
+With several groups, a combination must meet every one of them. Like the exclusion rules, the
+groups leave two keys alone:
 
-An empty group is a configuration error, because no combination can meet it.
-It is also an error when the groups drop every generated combination and
-nothing else, such as `include_feature_sets`, keeps the matrix non-empty.
-That usually means `exclude_features` or `only_features` removes every
-feature that reaches a member, and an empty matrix would otherwise look like
-a passing run.
+- **`include_feature_sets`** is not filtered by the groups.
+- **`allow_feature_sets`**, when non-empty, remains the complete matrix and ignores them.
+
+Two setups are configuration errors:
+
+- **An empty group**, because no combination can meet it.
+- **Groups that drop every generated combination** while nothing else, such as
+  `include_feature_sets`, keeps the matrix non-empty. That usually means `exclude_features` or
+  `only_features` removes every feature that reaches a member, and an empty matrix would otherwise
+  look like a passing run.
 
 The safety limit from [`max_combinations`](#max_combinations) counts
 combinations before the groups drop any.
@@ -243,12 +247,13 @@ no_empty_feature_set = true
 max_combinations = 250000
 ```
 
-Mutually exclusive groups are counted after applying their constraint. For
-`u` unconstrained features and groups of effective sizes `n₁, n₂, …`, the
-global base count is `2ᵘ × (n₁ + 1) × (n₂ + 1) × …`.
+The two kinds of groups count differently:
 
-Required feature groups are not: the limit counts combinations before
-[`required_feature_groups`](#required_feature_groups) drops any.
+- **Mutually exclusive groups** are counted after applying their constraint. For `u` unconstrained
+  features and groups of effective sizes `n₁, n₂, …`, the global base count is
+  `2ᵘ × (n₁ + 1) × (n₂ + 1) × …`.
+- **Required feature groups** are not: the limit counts combinations before
+  [`required_feature_groups`](#required_feature_groups) drops any.
 
 ## `matrix`
 

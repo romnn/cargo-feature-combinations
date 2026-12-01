@@ -54,7 +54,12 @@ For a command that supports targets, each package's target is resolved as:
 5. the host target.
 
 > [!WARNING]
-> **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To run a single target for one invocation, pass `--target <triple>` (replaces the workspace list, honoring package-level `targets` constraints) or `--no-targets` (ignore configured lists, fall back to Cargo's default single target). Combining both ignores package-level constraints too, forcing every selected package onto the explicit target.
+> **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To run a single target for one invocation, pass either flag:
+>
+> - **`--target <triple>`** replaces the workspace list, honoring package-level `targets` constraints.
+> - **`--no-targets`** ignores configured lists and falls back to Cargo's default single target.
+>
+> Combining both ignores package-level constraints too, forcing every selected package onto the explicit target.
 
 ## The host target runs as a plain build
 

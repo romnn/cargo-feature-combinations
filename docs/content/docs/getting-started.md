@@ -91,8 +91,10 @@ packages, toolchains and cargo aliases.
 
 ## 4. See only what matters
 
-A matrix prints a lot of build output. `--summary-only` prints only the progress and the summary,
-and `--dedupe` shows warnings and errors only, each once however many combinations repeat it:
+A matrix prints a lot of build output. Two flags cut it down:
+
+- **`--summary-only`** prints only the progress and the summary.
+- **`--dedupe`** shows warnings and errors only, each once however many combinations repeat it:
 
 ```sh
 cargo fc --dedupe clippy

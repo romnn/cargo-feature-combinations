@@ -12,7 +12,16 @@ weight: 9
 
 ## How is this different from `cargo-all-features`?
 
-Both explore feature combinations. `cargo fc` adds a single readable summary, diagnostics de-duplication, automatic pruning of redundant combinations, a JSON `matrix` for CI, per-target and per-command configuration, and driver-based cross-compilation. The `skip_optional_dependencies` behavior is intentionally compatible.
+Both explore feature combinations. `cargo fc` adds:
+
+- **A single readable summary** of every combination.
+- **Diagnostics de-duplication** across combinations.
+- **Automatic pruning** of redundant combinations.
+- **A JSON `matrix`** for CI.
+- **Per-target and per-command configuration.**
+- **Driver-based cross-compilation.**
+
+The `skip_optional_dependencies` behavior is intentionally compatible.
 
 ## My matrix is huge / I hit `max_combinations`.
 
@@ -55,7 +64,12 @@ By default `cargo fc` won't touch the toolchain. Preinstall the target with `rus
 
 ## `CARGO_BUILD_TARGET` is being ignored.
 
-Configured target lists intentionally take precedence over `CARGO_BUILD_TARGET`, so repository config isn't silently collapsed by your environment. Use `--target <triple>` to run a single target for one run, or `--no-targets` to fall back to Cargo's default. See [Configured targets]({{< ref "targets/configured-targets.md#precedence" >}}).
+Configured target lists intentionally take precedence over `CARGO_BUILD_TARGET`, so repository config isn't silently collapsed by your environment. Two flags change that for one run:
+
+- **`--target <triple>`** runs a single target.
+- **`--no-targets`** falls back to Cargo's default.
+
+See [Configured targets]({{< ref "targets/configured-targets.md#precedence" >}}).
 
 ## `--target <triple>` skipped one of my packages.
 
