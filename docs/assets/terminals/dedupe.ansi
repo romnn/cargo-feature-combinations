@@ -1,0 +1,30 @@
+$ cargo fc --dedupe clippy --workspace
+[0m[1m[36m     Linting [0m[2m[1/4][0m loader ( features = [] )[0m
+[1m[33mwarning[0m[1m: function `checksum` is never used[0m
+  [1m[94m--> [0mcrates/loader/src/lib.rs:12:4
+   [1m[94m|[0m
+[1m[94m12[0m [1m[94m|[0m fn checksum(bytes: &[u8]) -> usize {
+   [1m[94m|[0m    [1m[33m^^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[0m[1m[36m     Linting [0m[2m[2/4][0m loader ( features = [experimental] )[0m
+[1m[91merror[E0425][0m[1m: cannot find function `missing_helper` in this scope[0m
+  [1m[94m--> [0mcrates/loader/src/lib.rs:32:5
+   [1m[94m|[0m
+[1m[94m32[0m [1m[94m|[0m     missing_helper()
+   [1m[94m|[0m     [1m[91m^^^^^^^^^^^^^^[0m [1m[91mnot found in this scope[0m
+
+[1mFor more information about this error, try `rustc --explain E0425`.[0m
+[0m[1m[36m     Linting [0m[2m[3/4][0m loader ( features = [experimental, validation] )[0m
+[0m[1m[36m       Note [0m2 duplicate diagnostics suppressed
+[0m[1m[36m     Linting [0m[2m[4/4][0m loader ( features = [validation] )[0m
+[0m[1m[36m       Note [0m1 duplicate diagnostic suppressed
+
+[0m[1m[36m    Finished [0m4 feature combinations for 1 package in 0.00s
+
+[0m[1m[33m        WARN [0mloader ( 0 errors, 1 warnings, 0 suppressed, features = [] )
+[0m[1m[31m        FAIL [0mloader ( 1 errors, 0 warnings, 0 suppressed, features = [experimental] )
+[0m[1m[31m        FAIL [0mloader ( 1 errors, 0 warnings, 2 suppressed, features = [experimental, validation] )
+[0m[1m[33m        WARN [0mloader ( 0 errors, 1 warnings, 1 suppressed, features = [validation] )
+

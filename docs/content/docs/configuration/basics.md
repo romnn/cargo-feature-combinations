@@ -1,5 +1,6 @@
 ---
-title: Basics
+title: Configuration basics
+description: Where cargo fc reads its configuration, the package and workspace scopes, and which settings each accepts.
 weight: 1
 ---
 
@@ -37,7 +38,7 @@ Package exclusion is a workspace-level decision — a package can't exclude its 
 
 ## What can be configured where
 
-Not every setting is meaningful in every scope. The feature-matrix keys, for instance, only make sense on a package, because a workspace has no features of its own. The full picture is the [override model]({{< relref "override-model.md" >}}); the short version:
+Not every setting is meaningful in every scope. The feature-matrix keys, for instance, only make sense on a package, because a workspace has no features of its own. The full picture is the [override model]({{< ref "override-model.md" >}}); the short version:
 
 | Setting | Workspace | Package |
 |---|:--:|:--:|
@@ -64,4 +65,4 @@ exclude_feature_sets = [["postgres", "sqlite"]]
 skip_optional_dependencies = true
 ```
 
-Next: [shaping the feature matrix]({{< relref "feature-matrix.md" >}}).
+Next: [shaping the feature matrix]({{< ref "feature-matrix.md" >}}).

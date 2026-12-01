@@ -2,4 +2,4 @@ module github.com/romnn/cargo-feature-combinations/docs
 
 go 1.26.4
 
-require github.com/alex-shpak/hugo-book v0.14.1-0.20260703153513-a5c7632475bc // indirect
+require github.com/romnn/hugo-recto v0.0.0-20261201160250-3fb1ae04287e // indirect

@@ -1,5 +1,6 @@
 ---
-title: Installing targets
+title: Installing missing targets
+description: Let cargo fc install missing rustup target components, or preinstall them in CI.
 weight: 3
 ---
 
@@ -9,7 +10,7 @@ By default `cargo fc` does not mutate the Rust toolchain. If a configured target
 
 ## Opt in per invocation
 
-```bash
+```sh
 cargo fc check --install-missing-targets
 ```
 
@@ -34,4 +35,4 @@ In CI, preinstalling the targets in your toolchain setup step is usually more re
 - run: cargo fc check
 ```
 
-See [Continuous integration]({{< relref "../ci/_index.md" >}}).
+See [Continuous integration]({{< ref "../ci/_index.md" >}}).

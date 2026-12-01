@@ -94,9 +94,10 @@ tasks:
       - cargo fc check --all-targets {{.CLI_ARGS}}
 
   clean:
-    desc: "clean cargo workspace"
+    desc: "remove all build output: the cargo workspace and the docs site"
     cmds:
       - cargo clean {{.CLI_ARGS}}
+      - rm -rf docs/public docs/resources docs/.hugo_build.lock
 
   docs:cargo:
     desc: "open documentation preview"
@@ -105,20 +106,15 @@ tasks:
     cmds:
       - cargo +nightly watchdoc --all-features {{.CLI_ARGS}}
 
+  # The pages show these captures with recto's `terminal` shortcode.
+  # Run it after a change to cargo-fc's output or to examples/, and commit the result.
   docs:terminals:
-    desc: "regenerate the documentation terminal snippets (needs terminal-to-html)"
-    sources:
-      - scripts/terminals.sh
-      - src/**/*.rs
-      - examples/**/*.rs
-      - examples/**/Cargo.toml
-    generates:
-      - docs/assets/terminals/*.html
+    desc: "capture cargo-fc's colored output for the documentation site into docs/assets/terminals"
     cmds:
       - bash scripts/terminals.sh
 
   docs:screenshots:
-    desc: "regenerate the documentation screenshots (needs freeze + ImageMagick)"
+    desc: "regenerate the README screenshots (needs freeze + ImageMagick)"
     aliases: [screenshots]
     sources:
       - scripts/screenshots.sh
@@ -130,21 +126,37 @@ tasks:
     cmds:
       - bash scripts/screenshots.sh
 
+  # Hugo leaves code blocks plain; illumine highlights them in the built pages.
+  # Both steps work on the same directory, so the task takes no Hugo arguments that could move
+  # Hugo's output; a deployment sets the site's address with `task docs:build BASE_URL=…`.
   docs:build:
-    desc: "regenerate the terminal snippets and build the static site into docs/public"
-    deps: [docs:terminals]
+    desc: "build the static documentation site into docs/public"
     dir: docs
     cmds:
-      - hugo --minify --gc {{.CLI_ARGS}}
+      - hugo --minify --gc --destination public{{with .BASE_URL}} --baseURL {{shellQuote .}}{{end}}
+      - illumine build public
 
+  # Hugo serves on 1313 and illumine highlights its pages on the way through at 1314, so links
+  # point there. Preview at port 1314: Hugo's own port serves the pages without highlighting.
+  # The preview renders to memory, so a `docs:build` or `clean` of docs/public cannot pull its
+  # files out from under it. Both run side by side as dependencies, and Ctrl-C stops both.
   docs:serve:
-    desc: "serve the documentation website with hot reload (needs hugo extended + go)"
+    desc: "serve the documentation website with hot reload at http://localhost:1314/cargo-feature-combinations/"
     aliases: [docs]
-    deps: [docs:terminals]
+    deps: [docs:serve:hugo, docs:serve:highlight]
+
+  docs:serve:hugo:
+    internal: true
     dir: docs
-    interactive: true
     cmds:
-      - hugo server --disableFastRender {{.CLI_ARGS}}
+      - >-
+        hugo server --disableFastRender --renderToMemory --port 1313 --baseURL
+        http://localhost:1314/cargo-feature-combinations/ --appendPort=false --liveReloadPort 1313
+
+  docs:serve:highlight:
+    internal: true
+    cmds:
+      - illumine serve --upstream http://127.0.0.1:1313 --listen 127.0.0.1:1314
 
   outdated:
     desc: "list outdated deps (incl. new majors): adoptable now vs still in cooldown"

@@ -1,9 +1,10 @@
 ---
-title: Restrict the matrix
+title: Only the sets you ship
+description: Check only the exact feature sets you ship instead of every combination.
 weight: 3
 ---
 
-# Restrict the matrix to specific configurations
+# Only the sets you ship
 
 **Scenario:** a web app can be built in three rendering modes — `hydrate`, `ssr`, `csr` — but you only ever ship `hydrate` and `ssr`. You don't want a powerset; you want exactly those two configurations.
 
@@ -11,7 +12,7 @@ weight: 3
 
 When `allow_feature_sets` is non-empty, the matrix is **exactly** those sets — no powerset, no empty set, and `csr` is never tested:
 
-{{< terminal name="recipe-restrict" >}}
+{{< terminal "recipe-restrict" >}}
 
 ## Related knobs
 
@@ -34,4 +35,4 @@ For example, to keep the powerset but restrict it to a subset of features:
 only_features = ["hydrate", "ssr"]
 ```
 
-See [Shaping the feature matrix]({{< relref "../configuration/feature-matrix.md" >}}).
+See [Shaping the feature matrix]({{< ref "../configuration/feature-matrix.md" >}}).

@@ -1,5 +1,6 @@
 ---
 title: Configured targets
+description: Declare the target triples to check, per workspace or package, and which commands run on all of them.
 weight: 1
 ---
 
@@ -40,7 +41,7 @@ The three states:
 
 A package-level `targets` key is a capability statement, not just a sweep default: it also filters an explicit `--target <triple>`. A package whose own list does not admit the requested triple is skipped with a warning — for `targets = []`, any triple other than the package's single effective target — so running one configured target at a time keeps the same package coverage as the full sweep. To deliberately override, combine `--target` with `--no-targets`.
 
-`targets` only selects which targets are visited. The [`target.'cfg(...)'`]({{< relref "../configuration/per-target.md" >}}) overrides still shape the feature matrix for each concrete target.
+`targets` only selects which targets are visited. The [`target.'cfg(...)'`]({{< ref "../configuration/per-target.md" >}}) overrides still shape the feature matrix for each concrete target.
 
 ## Precedence
 
@@ -57,7 +58,7 @@ For a command that supports targets, each package's target is resolved as:
 
 ## The host target runs as a plain build
 
-When a configured list names the host, `cargo fc` runs that target the way a bare `cargo check` would: no `--target` flag, and plain `cargo` as the [driver]({{< relref "drivers.md" >}}).
+When a configured list names the host, `cargo fc` runs that target the way a bare `cargo check` would: no `--target` flag, and plain `cargo` as the [driver]({{< ref "drivers.md" >}}).
 
 The flag would change nothing about *what* is built — Cargo already defaults to the host — but it changes *where* and *how*. Output moves from `target/debug` into `target/<triple>/`, so an ordinary `cargo build` in the same workspace can reuse none of it, and Cargo stops applying `build.rustflags` to build scripts and proc macros, fingerprinting those units differently from every other build in that directory. Listing your host among `targets` would otherwise cost a second full copy of the host build.
 
@@ -70,7 +71,7 @@ To build the host row under `target/<triple>/` like every other configured targe
 omit_host_target_flag = false
 ```
 
-Or per invocation with `--omit-host-target-flag=false`. This resolves per package-target like every other [flag]({{< relref "../configuration/flags.md" >}}), and only controls the injected flag; the host row's [driver]({{< relref "drivers.md" >}}) stays plain `cargo` unless you set `driver` yourself.
+Or per invocation with `--omit-host-target-flag=false`. This resolves per package-target like every other [flag]({{< ref "../configuration/flags.md" >}}), and only controls the injected flag; the host row's [driver]({{< ref "drivers.md" >}}) stays plain `cargo` unless you set `driver` yourself.
 
 ## Which commands expand targets
 
@@ -112,8 +113,8 @@ exclude_packages = { add = ["wasm-app"] }
 
 ## Throughput: `--aggregate-targets`
 
-`--aggregate-targets` batches a combination's compatible configured targets into a single Cargo invocation (one `--target` per target) instead of one invocation per target. It's faster on many-core machines and reports results per target group. It falls back to serial execution for `run` and pruned summaries. Different resolved [drivers]({{< relref "drivers.md" >}}) or [child environments]({{< relref "../configuration/environment.md" >}}) split into separate aggregate invocations.
+`--aggregate-targets` batches a combination's compatible configured targets into a single Cargo invocation (one `--target` per target) instead of one invocation per target. It's faster on many-core machines and reports results per target group. It falls back to serial execution for `run` and pruned summaries. Different resolved [drivers]({{< ref "drivers.md" >}}) or [child environments]({{< ref "../configuration/environment.md" >}}) split into separate aggregate invocations.
 
 Each row now covers a combination's whole target group — note `targets = [...]` (plural), and one invocation per combination instead of one per target:
 
-{{< terminal name="aggregate-targets" >}}
+{{< terminal "aggregate-targets" >}}

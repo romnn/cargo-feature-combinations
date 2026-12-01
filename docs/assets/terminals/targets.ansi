@@ -1,0 +1,21 @@
+$ cargo fc --summary-only check --workspace
+[0m[1m[36m     Checking [0m[2m[1/8][0m app ( target = x86_64-unknown-linux-gnu, features = [] )[0m
+[0m[1m[36m     Checking [0m[2m[2/8][0m app ( target = x86_64-unknown-linux-gnu, features = [simd] )[0m
+[0m[1m[36m     Checking [0m[2m[3/8][0m app ( target = x86_64-unknown-linux-gnu, features = [simd, std] )[0m
+[0m[1m[36m     Checking [0m[2m[4/8][0m app ( target = x86_64-unknown-linux-gnu, features = [std] )[0m
+[0m[1m[36m     Checking [0m[2m[5/8][0m app ( target = wasm32-unknown-unknown, features = [] )[0m
+[0m[1m[36m     Checking [0m[2m[6/8][0m app ( target = wasm32-unknown-unknown, features = [simd] )[0m
+[0m[1m[36m     Checking [0m[2m[7/8][0m app ( target = wasm32-unknown-unknown, features = [simd, std] )[0m
+[0m[1m[36m     Checking [0m[2m[8/8][0m app ( target = wasm32-unknown-unknown, features = [std] )[0m
+
+[0m[1m[36m    Finished [0m8 feature combinations for 1 package across 2 targets in 0.00s
+
+[0m[1m[32m        PASS [0mapp ( target = x86_64-unknown-linux-gnu, 0 errors, 0 warnings, features = [] )
+[0m[1m[32m        PASS [0mapp ( target = x86_64-unknown-linux-gnu, 0 errors, 0 warnings, features = [simd] )
+[0m[1m[32m        PASS [0mapp ( target = x86_64-unknown-linux-gnu, 0 errors, 0 warnings, features = [simd, std] )
+[0m[1m[32m        PASS [0mapp ( target = x86_64-unknown-linux-gnu, 0 errors, 0 warnings, features = [std] )
+[0m[1m[32m        PASS [0mapp ( target = wasm32-unknown-unknown, 0 errors, 0 warnings, features = [] )
+[0m[1m[32m        PASS [0mapp ( target = wasm32-unknown-unknown, 0 errors, 0 warnings, features = [simd] )
+[0m[1m[32m        PASS [0mapp ( target = wasm32-unknown-unknown, 0 errors, 0 warnings, features = [simd, std] )
+[0m[1m[32m        PASS [0mapp ( target = wasm32-unknown-unknown, 0 errors, 0 warnings, features = [std] )
+

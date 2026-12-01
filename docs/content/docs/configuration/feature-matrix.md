@@ -1,5 +1,6 @@
 ---
 title: Shaping the feature matrix
+description: Every key that removes, restricts, pins or groups feature combinations, and how cargo fc prunes redundant ones.
 weight: 2
 ---
 
@@ -214,7 +215,7 @@ isolated_feature_sets = [
 ]
 ```
 
-The full powerset here is 2⁶ = 64 combinations; the isolated sets reduce it to 2³ + 2³ − 1 = 15 (the shared empty set is merged). Other configuration options are still respected. See [Large feature sets]({{< relref "../recipes/large-feature-sets.md" >}}).
+The full powerset here is 2⁶ = 64 combinations; the isolated sets reduce it to 2³ + 2³ − 1 = 15 (the shared empty set is merged). Other configuration options are still respected. See [Independent feature groups]({{< ref "../recipes/large-feature-sets.md" >}}).
 
 ## `skip_optional_dependencies`
 
@@ -224,7 +225,7 @@ Cargo generates an implicit feature for each optional dependency (e.g. an option
 skip_optional_dependencies = true
 ```
 
-Useful when optional dependencies would otherwise blow up the matrix. See [Optional dependencies]({{< relref "../recipes/optional-dependencies.md" >}}).
+Useful when optional dependencies would otherwise blow up the matrix. See [Optional dependencies]({{< ref "../recipes/optional-dependencies.md" >}}).
 
 ## `no_empty_feature_set`
 
@@ -251,7 +252,7 @@ Required feature groups are not: the limit counts combinations before
 
 ## `matrix`
 
-Attach custom metadata to every row a package emits in `cargo fc matrix`. See [The matrix subcommand]({{< relref "../commands/matrix.md" >}}).
+Attach custom metadata to every row a package emits in `cargo fc matrix`. See [The matrix subcommand]({{< ref "../commands/matrix.md" >}}).
 
 ```toml
 matrix = { kind = "ci" }
@@ -272,7 +273,7 @@ Enabling a feature of an optional dependency counts too: Cargo turns on the depe
 
 Pruning is **on by default and needs no configuration** — whatever your features, the smaller equivalent combination is kept and the redundant supersets are dropped. `--show-pruned` reveals what was dropped and why (the `SKIP` rows are each equivalent to `[full]`):
 
-{{< terminal name="pruned" >}}
+{{< terminal "pruned" >}}
 
 You should not need to change this, but you can turn it off to check every generated combination regardless of unification — with `--prune-implied=false` for one run, or in config:
 
@@ -281,8 +282,8 @@ You should not need to change this, but you can turn it off to check every gener
 prune_implied = false
 ```
 
-See also [`--show-pruned` and `--prune-implied`]({{< relref "../commands/output-modes.md#pruning---show-pruned-and---prune-implied" >}}).
+See also [`--show-pruned` and `--prune-implied`]({{< ref "../commands/output-modes.md#pruning---show-pruned-and---prune-implied" >}}).
 
 ---
 
-All of these keys can be refined per target and per command using the same patch syntax. That's the [override model]({{< relref "override-model.md" >}}).
+All of these keys can be refined per target and per command using the same patch syntax. That's the [override model]({{< ref "override-model.md" >}}).

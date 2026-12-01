@@ -1,0 +1,9 @@
+$ cargo fc -p store --summary-only check
+[0m[1m[36m     Checking [0m[2m[1/2][0m store ( features = [] )[0m
+[0m[1m[36m     Checking [0m[2m[2/2][0m store ( features = [compression] )[0m
+
+[0m[1m[36m    Finished [0m2 feature combinations for 1 package in 0.00s
+
+[0m[1m[32m        PASS [0mstore ( 0 errors, 0 warnings, features = [] )
+[0m[1m[32m        PASS [0mstore ( 0 errors, 0 warnings, features = [compression] )
+

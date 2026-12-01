@@ -1,0 +1,35 @@
+$ cargo fc --summary-only check
+[0m[1m[36m     Checking [0m[2m[ 1/15][0m codec ( features = [] )[0m
+[0m[1m[36m     Checking [0m[2m[ 2/15][0m codec ( features = [brotli] )[0m
+[0m[1m[36m     Checking [0m[2m[ 3/15][0m codec ( features = [brotli, gzip] )[0m
+[0m[1m[36m     Checking [0m[2m[ 4/15][0m codec ( features = [brotli, gzip, zstd] )[0m
+[0m[1m[36m     Checking [0m[2m[ 5/15][0m codec ( features = [brotli, zstd] )[0m
+[0m[1m[36m     Checking [0m[2m[ 6/15][0m codec ( features = [gzip] )[0m
+[0m[1m[36m     Checking [0m[2m[ 7/15][0m codec ( features = [gzip, zstd] )[0m
+[0m[1m[36m     Checking [0m[2m[ 8/15][0m codec ( features = [json] )[0m
+[0m[1m[36m     Checking [0m[2m[ 9/15][0m codec ( features = [json, msgpack] )[0m
+[0m[1m[36m     Checking [0m[2m[10/15][0m codec ( features = [json, msgpack, yaml] )[0m
+[0m[1m[36m     Checking [0m[2m[11/15][0m codec ( features = [json, yaml] )[0m
+[0m[1m[36m     Checking [0m[2m[12/15][0m codec ( features = [msgpack] )[0m
+[0m[1m[36m     Checking [0m[2m[13/15][0m codec ( features = [msgpack, yaml] )[0m
+[0m[1m[36m     Checking [0m[2m[14/15][0m codec ( features = [yaml] )[0m
+[0m[1m[36m     Checking [0m[2m[15/15][0m codec ( features = [zstd] )[0m
+
+[0m[1m[36m    Finished [0m15 feature combinations for 1 package in 0.00s
+
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [brotli] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [brotli, gzip] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [brotli, gzip, zstd] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [brotli, zstd] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [gzip] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [gzip, zstd] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [json] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [json, msgpack] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [json, msgpack, yaml] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [json, yaml] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [msgpack] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [msgpack, yaml] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [yaml] )
+[0m[1m[32m        PASS [0mcodec ( 0 errors, 0 warnings, features = [zstd] )
+

@@ -1,5 +1,6 @@
 ---
 title: The override model
+description: "How settings resolve from workspace to package, target and command: overrides, add and remove patches, and inherit = false."
 weight: 3
 ---
 
@@ -33,8 +34,7 @@ For scalars (`bool`s and `driver`), override is the only operation — it's just
 
 The map-valued `env` setting uses explicit `override`, `add`, and `remove`
 operations with maps for the first two and a name array for the last. It does
-not accept a bare-map shorthand; see [Child-process environment]({{< relref
-"environment.md" >}}).
+not accept a bare-map shorthand; see [Child-process environment]({{< ref "environment.md" >}}).
 
 **2. Patch** — incremental edits to a set-like value.
 
@@ -71,7 +71,7 @@ The blank cells are deliberate:
 2. **`exclude_packages`** is workspace-only — a package can't exclude its siblings; run membership is a workspace decision.
 3. **`targets` (the list)** can't be set inside a `target.'cfg(...)'` section — that section was selected *because* a target matched, so redefining the list there would be circular. (Per-subcommand lists are fine.)
 4. **`inherit = false`** has nothing to discard at the workspace base, so it isn't allowed there. At a package base it's fine — it discards the inherited workspace config for that package.
-5. **`expand_targets`** is a per-subcommand capability, so it only appears in `subcommands.<cmd>` tables. See [Per-command configuration]({{< relref "per-command.md" >}}).
+5. **`expand_targets`** is a per-subcommand capability, so it only appears in `subcommands.<cmd>` tables. See [Per-command configuration]({{< ref "per-command.md" >}}).
 
 ## `inherit = false`
 
@@ -99,8 +99,8 @@ For the feature-matrix keys, the package-scope layers apply broad-to-narrow (lat
 3. matching `target.'cfg(...)'`
 4. matching `target.'cfg(...)'.subcommands.<cmd>`
 
-`cargo fc` flags follow the analogous broad-to-narrow order across workspace and package scopes; see [Flags in config]({{< relref "flags.md" >}}). CLI flags always win last.
+`cargo fc` flags follow the analogous broad-to-narrow order across workspace and package scopes; see [Flag defaults in config]({{< ref "flags.md" >}}). CLI flags always win last.
 
 ---
 
-With this model in hand, the next two pages are just applications of it: [per target]({{< relref "per-target.md" >}}) and [per command]({{< relref "per-command.md" >}}).
+With this model in hand, the next two pages are just applications of it: [per target]({{< ref "per-target.md" >}}) and [per command]({{< ref "per-command.md" >}}).

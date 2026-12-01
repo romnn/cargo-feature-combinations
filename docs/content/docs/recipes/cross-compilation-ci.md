@@ -1,5 +1,6 @@
 ---
 title: Cross-compilation in CI
+description: Check every feature combination on several targets from one CI job.
 weight: 7
 ---
 
@@ -15,7 +16,7 @@ Declare the target list in the workspace `Cargo.toml`:
 
 A single `cargo fc check` then visits every feature combination on every target:
 
-{{< terminal name="targets" >}}
+{{< terminal "targets" >}}
 
 (Add more triples — `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, … — to the `targets` list as needed.)
 
@@ -31,7 +32,7 @@ expand_targets = false
 ## Lint everything in one invocation
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
 - uses: dtolnay/rust-toolchain@stable
   with:
     targets: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, wasm32-unknown-unknown
@@ -43,11 +44,11 @@ A single `cargo fc clippy` iterates every configured target and feature combinat
 
 ## Native-C dependencies
 
-If a target pulls in native-C build dependencies, `cargo fc` uses [`cargo-zigbuild`]({{< relref "../targets/drivers.md" >}}) automatically for non-host targets. Install `zig` and `cargo-zigbuild` on the runner, or override the driver.
+If a target pulls in native-C build dependencies, `cargo fc` uses [`cargo-zigbuild`]({{< ref "../targets/drivers.md" >}}) automatically for non-host targets. Install `zig` and `cargo-zigbuild` on the runner, or override the driver.
 
 ## Features that can't cross-compile
 
-Some feature-gated toolchains only build natively — nvcc has no cross setup, Metal shader compilation needs a macOS host. Don't encode the runner's architecture into the manifest (`cfg(not(target_arch = "x86_64"))` is wrong the day a native aarch64 runner joins); subtract those rows only where they are actually cross-compiled, with the [`cfg(cross)` selector]({{< relref "../configuration/per-target.md#cfgcross" >}}):
+Some feature-gated toolchains only build natively — nvcc has no cross setup, Metal shader compilation needs a macOS host. Don't encode the runner's architecture into the manifest (`cfg(not(target_arch = "x86_64"))` is wrong the day a native aarch64 runner joins); subtract those rows only where they are actually cross-compiled, with the [`cfg(cross)` selector]({{< ref "../configuration/per-target.md#cfgcross" >}}):
 
 ```toml
 [package.metadata.cargo-fc.target.'cfg(cross)']
@@ -64,4 +65,4 @@ Add `--aggregate-targets` to batch each combination's targets into one Cargo inv
 - run: cargo fc clippy --aggregate-targets
 ```
 
-For fanning targets out across separate jobs instead, see [Continuous integration]({{< relref "../ci/_index.md" >}}).
+For fanning targets out across separate jobs instead, see [Continuous integration]({{< ref "../ci/_index.md" >}}).

@@ -8,10 +8,11 @@
 # workspace contains real warnings/errors so the diagnostics, dedupe, and pruning shots have
 # something to show.
 #
-# These PNG's exist for the README only: GitHub markdown can't render the docs site's live HTML
-# terminals, so it needs static images. The docs *site* renders the same `cargo fc` output as HTML
-# via scripts/terminals.sh, so it does not use these images — which is why the docs build does not
-# depend on this script. Run it by hand (`task docs:screenshots`) to refresh the README shots.
+# These images exist for the README only: GitHub Markdown cannot show the docs site's colored terminal
+# sessions, so it needs static images. The docs *site* shows the same `cargo fc` output from the raw
+# captures that scripts/terminals.sh writes, so it does not use these images, and the docs build
+# does not depend on this script. Run it by hand (`task docs:screenshots`) to refresh the README
+# shots.
 #
 # freeze captures via a pipe, not a PTY, so colour has to be forced. cargo-fc honours TERM=dumb and
 # NO_COLOR over its `--color` flag, so we force a colour-capable environment (below) rather than

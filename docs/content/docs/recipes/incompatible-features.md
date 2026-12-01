@@ -1,5 +1,6 @@
 ---
 title: Incompatible features
+description: Never enable two backends together, or require exactly one of them, with mutually_exclusive_features.
 weight: 1
 ---
 
@@ -18,7 +19,7 @@ combination and crosses those four choices with every subset of the two
 independent features. `cargo fc check` therefore visits exactly
 `(3 + 1) × 2² = 16` combinations, without ever generating a conflicting pair:
 
-{{< terminal name="recipe-incompatible" >}}
+{{< terminal "recipe-incompatible" >}}
 
 ## More than one alternative group
 
@@ -64,7 +65,7 @@ names, though, so exclude its pairings with the other backends yourself:
 exclude_feature_sets = [["default", "native-tls"], ["default", "boring"]]
 ```
 
-See [`required_feature_groups`]({{< relref "../configuration/feature-matrix.md#required_feature_groups" >}}).
+See [`required_feature_groups`]({{< ref "../configuration/feature-matrix.md#required_feature_groups" >}}).
 
 ## Only incompatible on some targets
 
@@ -79,4 +80,4 @@ mutually_exclusive_features = [["native-tls", "rustls", "boring"]]
 mutually_exclusive_features = { add = [["metal", "vulkan"]] }
 ```
 
-See [Per-target configuration]({{< relref "../configuration/per-target.md" >}}).
+See [Per-target configuration]({{< ref "../configuration/per-target.md" >}}).

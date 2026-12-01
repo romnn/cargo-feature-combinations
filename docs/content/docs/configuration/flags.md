@@ -1,9 +1,10 @@
 ---
-title: Flags in config
+title: Flag defaults in config
+description: Make cargo fc flags such as dedupe or fail_fast defaults in Cargo.toml, and how those defaults resolve.
 weight: 7
 ---
 
-# `cargo fc` flags in config
+# Flag defaults in config
 
 Most `cargo fc` boolean flags can be set as defaults in `Cargo.toml`, using the flag name with `_` instead of `-`. Explicit CLI flags still win for a single invocation.
 
@@ -47,10 +48,10 @@ omit_host_target_flag = false
 ```
 
 - `dedupe = true` implies diagnostics-only output.
-- `prune_implied = false` turns off [automatic pruning]({{< relref "feature-matrix.md#automatic-pruning" >}}).
-- `maximal_features = true` runs [only maximal feature sets]({{< relref "../commands/running-commands.md#running-only-maximal-feature-sets" >}}), resolved per package-target like every other flag.
-- `omit_host_target_flag` is the one key that defaults to `true`; set it to `false` to [inject `--target` for the host]({{< relref "../targets/configured-targets.md#the-host-target-runs-as-a-plain-build" >}}) too.
-- `no_targets` from config never lifts the [package-level `targets` filter]({{< relref "../targets/configured-targets.md#per-package-target-lists" >}}) for an explicit `--target`; only the command-line `--no-targets` forces that.
+- `prune_implied = false` turns off [automatic pruning]({{< ref "feature-matrix.md#automatic-pruning" >}}).
+- `maximal_features = true` runs [only maximal feature sets]({{< ref "../commands/running-commands.md#running-only-maximal-feature-sets" >}}), resolved per package-target like every other flag.
+- `omit_host_target_flag` is the one key that defaults to `true`; set it to `false` to [inject `--target` for the host]({{< ref "../targets/configured-targets.md#the-host-target-runs-as-a-plain-build" >}}) too.
+- `no_targets` from config never lifts the [package-level `targets` filter]({{< ref "../targets/configured-targets.md#per-package-target-lists" >}}) for an explicit `--target`; only the command-line `--no-targets` forces that.
 
 ## Precedence
 
@@ -82,6 +83,6 @@ dedupe = true
 
 ## Notes
 
-- Any default configured here can be turned back off for one invocation with an inline value on the matching CLI flag: `--summary-only=false`, `--dedupe=off`, `--omit-host-target-flag=0`. See the [CLI reference]({{< relref "../commands/cli-reference.md" >}}).
-- `verbose` can also be set with the `CARGO_FC_VERBOSE` environment variable (see the [CLI reference]({{< relref "../commands/cli-reference.md" >}})).
-- `--env` and `--unset-env` override the resolved [child-process environment]({{< relref "environment.md" >}}); they are value options rather than boolean flag defaults.
+- Any default configured here can be turned back off for one invocation with an inline value on the matching CLI flag: `--summary-only=false`, `--dedupe=off`, `--omit-host-target-flag=0`. See the [CLI reference]({{< ref "../commands/cli-reference.md" >}}).
+- `verbose` can also be set with the `CARGO_FC_VERBOSE` environment variable (see the [CLI reference]({{< ref "../commands/cli-reference.md" >}})).
+- `--env` and `--unset-env` override the resolved [child-process environment]({{< ref "environment.md" >}}); they are value options rather than boolean flag defaults.

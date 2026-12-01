@@ -1,0 +1,19 @@
+$ cargo fc --summary-only test
+[0m[1m[36m     Testing [0m[2m[1/2][0m renderer ( features = [] )[0m
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[0m[1m[36m     Testing [0m[2m[2/2][0m renderer ( features = [simd] )[0m
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+[0m[1m[36m    Finished [0m2 feature combinations for 1 package in 0.00s
+
+[0m[1m[32m        PASS [0mrenderer ( 0 errors, 0 warnings, features = [] )
+[0m[1m[32m        PASS [0mrenderer ( 0 errors, 0 warnings, features = [simd] )
+
