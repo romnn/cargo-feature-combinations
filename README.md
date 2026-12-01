@@ -93,8 +93,8 @@ cargo install --locked cargo-feature-combinations
     the empty combination builds with no features at all. `cargo-fc` exits with an error when any
     combination fails.
 
-2. Tell it which features never go together, such as two TLS backends, in the package's
-   `Cargo.toml`:
+2. Configure the matrix in the package's `Cargo.toml` when not every combination makes sense. For
+   example, never enable two TLS backends together:
 
     ```toml
     [package.metadata.cargo-fc]
@@ -102,7 +102,9 @@ cargo install --locked cargo-feature-combinations
     ```
 
 [Getting started](https://romnn.github.io/cargo-feature-combinations/docs/getting-started/) walks
-through a first run and how to read its summary.
+through a first run and how to read its summary, and
+[Shaping the feature matrix](https://romnn.github.io/cargo-feature-combinations/docs/configuration/feature-matrix/)
+covers the other ways to shape it, such as skipping features, requiring them or grouping them.
 
 ## Commands
 

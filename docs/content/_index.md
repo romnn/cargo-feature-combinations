@@ -35,8 +35,8 @@ In a crate or workspace, put `fc` between `cargo` and the command:
 cargo fc check
 ```
 
-When two features must never be enabled together, such as two TLS backends, say so in the
-package's `Cargo.toml`:
+Configure the matrix in the package's `Cargo.toml` when not every combination makes sense. For
+example, never enable two TLS backends together:
 
 ```toml {title="Cargo.toml"}
 [package.metadata.cargo-fc]
@@ -45,5 +45,7 @@ mutually_exclusive_features = [
 ]
 ```
 
-Continue with [Getting started]({{< ref "docs/getting-started.md" >}}); the README lists
+[Shaping the feature matrix]({{< ref "docs/configuration/feature-matrix.md" >}}) covers the other
+ways, such as skipping, requiring or grouping features. Continue with
+[Getting started]({{< ref "docs/getting-started.md" >}}); the README lists
 [every configuration key](https://github.com/romnn/cargo-feature-combinations#configuration).
