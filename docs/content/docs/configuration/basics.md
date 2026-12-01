@@ -1,6 +1,6 @@
 ---
 title: Configuration basics
-description: Where cargo fc reads its configuration, the package and workspace scopes, and which settings each accepts.
+description: Where cargo-fc reads its configuration, the package and workspace scopes, and which settings each accepts.
 weight: 1
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: Run cargo commands through cargo fc, control how much it prints, and print the matrix as JSON.
+description: Run cargo commands through cargo-fc, control how much it prints, and print the matrix as JSON.
 weight: 4
 collapsed: true
 ---

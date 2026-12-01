@@ -1,6 +1,6 @@
 ---
 title: Installing missing targets
-description: Let cargo fc install missing rustup target components, or preinstall them in CI.
+description: Let cargo-fc install missing rustup target components, or preinstall them in CI.
 weight: 3
 ---
 

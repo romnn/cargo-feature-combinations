@@ -1,6 +1,6 @@
 ---
 title: GitHub Actions
-description: GitHub Actions workflows that run cargo fc in one job or fan the matrix out into a job per combination.
+description: GitHub Actions workflows that run cargo-fc in one job or fan the matrix out into a job per combination.
 weight: 1
 ---
 

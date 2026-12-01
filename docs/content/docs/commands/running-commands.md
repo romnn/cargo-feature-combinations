@@ -1,6 +1,6 @@
 ---
 title: Running commands
-description: How cargo fc passes arguments to cargo, selects packages, applies a toolchain and resolves cargo aliases.
+description: How cargo-fc passes arguments to cargo, selects packages, applies a toolchain and resolves cargo aliases.
 weight: 1
 ---
 

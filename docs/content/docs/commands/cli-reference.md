@@ -1,6 +1,6 @@
 ---
 title: CLI reference
-description: Every cargo fc flag, subcommand and environment variable, as cargo fc --help lists them.
+description: Every cargo-fc flag, subcommand and environment variable, as cargo fc --help lists them.
 weight: 4
 ---
 

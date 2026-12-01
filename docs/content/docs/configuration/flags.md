@@ -1,6 +1,6 @@
 ---
 title: Flag defaults in config
-description: Make cargo fc flags such as dedupe or fail_fast defaults in Cargo.toml, and how those defaults resolve.
+description: Make cargo-fc flags such as dedupe or fail_fast defaults in Cargo.toml, and how those defaults resolve.
 weight: 7
 ---
 

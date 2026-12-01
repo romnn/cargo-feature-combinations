@@ -52,7 +52,7 @@
         />
     </picture>
     <br />
-    <code>cargo fc</code> checks all four combinations of two features and finds the two that fail.
+    <code>cargo-fc</code> checks all four combinations of two features and finds the two that fail.
     <br /><br />
 </p>
 

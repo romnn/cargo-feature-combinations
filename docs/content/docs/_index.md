@@ -1,6 +1,6 @@
 ---
 title: Documentation
-description: Guides to cargo fc, from a first run to per-target and per-command configuration and CI.
+description: Guides to cargo-fc, from a first run to per-target and per-command configuration and CI.
 ---
 
 # Documentation

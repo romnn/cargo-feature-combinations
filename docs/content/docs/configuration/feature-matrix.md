@@ -1,6 +1,6 @@
 ---
 title: Shaping the feature matrix
-description: Every key that removes, restricts, pins or groups feature combinations, and how cargo fc prunes redundant ones.
+description: Every key that removes, restricts, pins or groups feature combinations, and how cargo-fc prunes redundant ones.
 weight: 2
 ---
 

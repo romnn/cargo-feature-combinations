@@ -1,7 +1,7 @@
 ---
 title: Getting started
 weight: 1
-description: Install cargo fc, run a first command across every feature combination, read its summary, and shape the matrix.
+description: Install cargo-fc, run a first command across every feature combination, read its summary, and shape the matrix.
 ---
 
 # Getting started

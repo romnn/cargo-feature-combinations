@@ -1,6 +1,6 @@
 ---
 title: FAQ and troubleshooting
-description: Answers to common questions and fixes for common problems with cargo fc.
+description: Answers to common questions and fixes for common problems with cargo-fc.
 weight: 9
 ---
 
