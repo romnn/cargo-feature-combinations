@@ -130,17 +130,21 @@ cargo fc matrix --pretty
 cargo +nightly fc udeps --maximal-features --all-targets
 ```
 
-`cargo fc --help` lists every flag, and the documentation covers
-[output modes](https://romnn.github.io/cargo-feature-combinations/docs/commands/output-modes/),
-[the `matrix` subcommand](https://romnn.github.io/cargo-feature-combinations/docs/commands/matrix/),
-[toolchains and aliases](https://romnn.github.io/cargo-feature-combinations/docs/commands/running-commands/)
-and [GitHub Actions](https://romnn.github.io/cargo-feature-combinations/docs/ci/github-actions/).
+`cargo fc --help` lists every flag. The documentation covers:
+
+- [Output modes](https://romnn.github.io/cargo-feature-combinations/docs/commands/output-modes/)
+- [The `matrix` subcommand](https://romnn.github.io/cargo-feature-combinations/docs/commands/matrix/)
+- [Toolchains and aliases](https://romnn.github.io/cargo-feature-combinations/docs/commands/running-commands/)
+- [GitHub Actions](https://romnn.github.io/cargo-feature-combinations/docs/ci/github-actions/)
 
 ## Configuration
 
-`cargo fc` reads `[package.metadata.cargo-fc]` in a crate's `Cargo.toml` and
-`[workspace.metadata.cargo-fc]` in the workspace root. A feature or package name that does not
-exist fails before anything runs.
+`cargo fc` reads two tables:
+
+- **`[package.metadata.cargo-fc]`** in a crate's `Cargo.toml`.
+- **`[workspace.metadata.cargo-fc]`** in the workspace root.
+
+A feature or package name that does not exist fails before anything runs.
 
 The keys that shape a package's matrix:
 
