@@ -4,8 +4,8 @@
 # Each capture is the real output of `cargo fc` against the committed, dependency-free workspaces
 # under examples/, written as the raw session to docs/assets/terminals/<name>.ansi: a `$ cargo fc …`
 # line, then what it printed with its color escapes. A page shows it with {{< terminal "<name>" >}},
-# and illumine colors it on the built site. The same workspaces feed scripts/screenshots.sh, which
-# renders the README's screenshots.
+# and illumine colors it on the built site. scripts/screenshots.sh renders the README's hero
+# screenshot from the `summary` session.
 #
 # Regenerating changes nothing until cargo-fc's output does: each example's build is warmed first, so
 # the capture is only the feature-combination run, and every duration is printed as 0.00s.

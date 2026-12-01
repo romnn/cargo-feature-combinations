@@ -114,15 +114,9 @@ tasks:
       - bash scripts/terminals.sh
 
   docs:screenshots:
-    desc: "regenerate the README screenshots (needs freeze + ImageMagick)"
+    desc: "render the README's hero screenshot from the captured sessions (needs ghost-shot)"
     aliases: [screenshots]
-    sources:
-      - scripts/screenshots.sh
-      - src/**/*.rs
-      - examples/**/*.rs
-      - examples/**/Cargo.toml
-    generates:
-      - docs/static/images/*.png
+    deps: [docs:terminals]
     cmds:
       - bash scripts/screenshots.sh
 

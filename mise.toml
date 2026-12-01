@@ -5,8 +5,7 @@ task = "latest"
 ast-grep = "latest"
 typos = "latest"
 actionlint = "latest"
-"aqua:jqlang/jq" = "latest"
-"aqua:charmbracelet/freeze" = "latest"
+"github:romnn/ghost-shot" = { version = "latest", minimum_release_age = "0" }
 "github:romnn/cooldown" = { version = "latest", minimum_release_age = "0" }
 "github:romnn/bumpversion" = { version = "latest", matching = "bumpversion", minimum_release_age = "0" }
 

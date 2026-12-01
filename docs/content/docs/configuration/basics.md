@@ -34,7 +34,25 @@ Remove packages from every run in the workspace metadata:
 exclude_packages = ["package-a", "package-b"]
 ```
 
-Package exclusion is a workspace-level decision — a package can't exclude its siblings.
+Package exclusion is a workspace-level decision — a package can't exclude its siblings. A name that
+is not a workspace member fails before anything runs, so a stale entry after a rename cannot
+silently change which packages run.
+
+`exclude_packages` in the root package's `[package.metadata.cargo-fc]` still works for backwards
+compatibility: it is added to the workspace list with a deprecation warning. In that package's
+target and subcommand sections it is rejected.
+
+## Other names for the table
+
+Besides `cargo-fc`, `cargo fc` reads the same table under three other names, in `package.metadata`
+and `workspace.metadata` alike:
+
+- `[package.metadata.cargo-feature-combinations]`
+- `[package.metadata.feature-combinations]`
+- `[package.metadata.fc]`
+
+`cargo-fc` is the recommended one. When a manifest has more than one, only the first of
+`cargo-feature-combinations`, `feature-combinations`, `cargo-fc` and `fc` is read.
 
 ## What can be configured where
 
