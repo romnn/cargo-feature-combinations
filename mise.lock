@@ -26,66 +26,67 @@ url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/3849249
 provenance = "github-attestations"
 
 [[tools."aqua:nextest-rs/nextest/cargo-nextest"]]
-version = "0.9.151"
+version = "0.9.152"
 backend = "aqua:nextest-rs/nextest/cargo-nextest"
 specifiers = ["latest"]
 
 [tools."aqua:nextest-rs/nextest/cargo-nextest"."platforms.linux-x64"]
-checksum = "sha256:1d4ce302b820c41f4b89c5fb9bce45f0f0c94882c1cf08fc360caf08be6e7df4"
+checksum = "sha256:d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a"
 checksum_source = "mise-versions"
-url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/703600788"
+url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/745393873"
 
 [tools."aqua:nextest-rs/nextest/cargo-nextest"."platforms.macos-arm64"]
-checksum = "sha256:d1d7d025d4bfc9fb154cd76aea3949bd78534829a0589abefa6e5dd4edb135dd"
-url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-universal-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/703616437"
+checksum = "sha256:2fadf57df4243e691f088ee3bff4f4ab9af16da0c95a1db84b5cb1685e098a76"
+url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-universal-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/745423352"
 
 [tools."aqua:nextest-rs/nextest/cargo-nextest"."platforms.windows-x64"]
-checksum = "sha256:e51bdb4b5883df48f335381b287378edb244318fac65ae0adaf6b9e69298246b"
-url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-pc-windows-msvc.tar.gz"
-url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/703606897"
+checksum = "sha256:0384fc89a5a547d4fd5e183fcc101d31dba2837feafd8e64d5ea003a0ddb1941"
+url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/745407479"
 
 [[tools."aqua:rustsec/rustsec/cargo-audit"]]
-version = "0.22.2"
+version = "0.23.0"
 backend = "aqua:rustsec/rustsec/cargo-audit"
 specifiers = ["latest"]
 
 [tools."aqua:rustsec/rustsec/cargo-audit"."platforms.linux-x64"]
-checksum = "sha256:ab28a1bdb54db4d5d8ad5981cf1f959410370b3d28250dbd35f6a44248620e39"
-url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.2/cargo-audit-x86_64-unknown-linux-gnu-v0.22.2.tgz"
-url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/439291614"
+checksum = "sha256:b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59"
+checksum_source = "mise-versions"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731640338"
 
 [tools."aqua:rustsec/rustsec/cargo-audit"."platforms.macos-arm64"]
-checksum = "sha256:847831323de932155b226ab60ee4a180e13e5d007a019f0d4b7b4d89a6de2ab2"
-url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.2/cargo-audit-x86_64-apple-darwin-v0.22.2.tgz"
-url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/439292734"
+checksum = "sha256:845ec02452dd233c292be887700ac99a38a697299423081ee0d8ea1a0c961464"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-apple-darwin-v0.23.0.tgz"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731639243"
 
 [tools."aqua:rustsec/rustsec/cargo-audit"."platforms.windows-x64"]
-checksum = "sha256:0a7316540862c13d954f648917ceacca593747baed6eec180fafa590be2710ab"
-url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.2/cargo-audit-x86_64-pc-windows-msvc-v0.22.2.zip"
-url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/439294720"
+checksum = "sha256:aafeb61206730029601a72e669a12231f8674427e6248d02f6cb382cb36d56b4"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-pc-windows-msvc-v0.23.0.zip"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731651972"
 
 [[tools.ast-grep]]
-version = "0.51.1"
+version = "0.51.3"
 backend = "aqua:ast-grep/ast-grep"
 specifiers = ["latest"]
 
 [tools.ast-grep."platforms.linux-x64"]
-checksum = "sha256:42514f77ae0c8a25d7d32154d31d3e7e16f3ab894f8ce76ce417de234ee49157"
+checksum = "sha256:22803eb0c5bf83164fb7fd76d4721d355ecf0c8466ef47342c1ec7d80897ca47"
 checksum_source = "mise-versions"
-url = "https://github.com/ast-grep/ast-grep/releases/download/0.51.1/app-x86_64-unknown-linux-gnu.zip"
-url_api = "https://api.github.com/repos/ast-grep/ast-grep/releases/assets/701823082"
+url = "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/app-x86_64-unknown-linux-gnu.zip"
+url_api = "https://api.github.com/repos/ast-grep/ast-grep/releases/assets/753396224"
 
 [tools.ast-grep."platforms.macos-arm64"]
-checksum = "sha256:a95772097b4d02bd9d45ed63b300c37041ae3c36632b3bf19250cc7c10187dc4"
-url = "https://github.com/ast-grep/ast-grep/releases/download/0.51.1/app-aarch64-apple-darwin.zip"
-url_api = "https://api.github.com/repos/ast-grep/ast-grep/releases/assets/701845634"
+checksum = "sha256:7954eab1e2803d1485f263377be7f359db6d3915312b5d773cd575eb009330b1"
+url = "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/app-aarch64-apple-darwin.zip"
+url_api = "https://api.github.com/repos/ast-grep/ast-grep/releases/assets/753396910"
 
 [tools.ast-grep."platforms.windows-x64"]
-checksum = "sha256:12a0cefb77498820ef6fb302ed8758cbda39be87d4c15120dc74c1dea968a50d"
-url = "https://github.com/ast-grep/ast-grep/releases/download/0.51.1/app-x86_64-pc-windows-msvc.zip"
-url_api = "https://api.github.com/repos/ast-grep/ast-grep/releases/assets/701859070"
+checksum = "sha256:1f27ff60ee033bdfe5d7ea781a869e410b2d882d6c84a6afea8280fc4bbf0716"
+url = "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/app-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/ast-grep/ast-grep/releases/assets/753401129"
 
 [[tools."github:est31/cargo-udeps"]]
 version = "0.1.61"
@@ -131,7 +132,7 @@ url = "https://github.com/romnn/bumpversion/releases/download/v0.0.14/bumpversio
 url_api = "https://api.github.com/repos/romnn/bumpversion/releases/assets/620308750"
 
 [[tools."github:romnn/cargo-feature-combinations"]]
-version = "0.8.0"
+version = "0.10.0"
 backend = "github:romnn/cargo-feature-combinations"
 specifiers = ["latest"]
 
@@ -139,20 +140,20 @@ specifiers = ["latest"]
 matching = "cargo-fc"
 
 [tools."github:romnn/cargo-feature-combinations"."platforms.linux-x64"]
-checksum = "sha256:41b42fdfd06c7b2a1689485a8dcd1482bb19efc09a6e19ce10774706a4830be9"
+checksum = "sha256:7dee6c3e46d99fec32dec680eeac7247978428e2cd3823ee7ea6786afaf0b569"
 checksum_source = "mise-versions"
-url = "https://github.com/romnn/cargo-feature-combinations/releases/download/v0.8.0/cargo-fc_0.8.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/cargo-feature-combinations/releases/assets/650847688"
+url = "https://github.com/romnn/cargo-feature-combinations/releases/download/v0.10.0/cargo-fc_0.10.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/cargo-feature-combinations/releases/assets/761373169"
 
 [tools."github:romnn/cargo-feature-combinations"."platforms.macos-arm64"]
-checksum = "sha256:3ae06258a4013d9601e87a903190e1cbd979fa8997ed537b6681456df6f1c4f9"
-url = "https://github.com/romnn/cargo-feature-combinations/releases/download/v0.8.0/cargo-fc_0.8.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/cargo-feature-combinations/releases/assets/650847633"
+checksum = "sha256:14a4f992f1ff7b556fda84993da051bc3220b815d69d5969770ce14c3a90f517"
+url = "https://github.com/romnn/cargo-feature-combinations/releases/download/v0.10.0/cargo-fc_0.10.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/cargo-feature-combinations/releases/assets/761373112"
 
 [tools."github:romnn/cargo-feature-combinations"."platforms.windows-x64"]
-checksum = "sha256:f36bbea87746997b949e6117f2ce451515c9f2aa2af835236278132d720b7da3"
-url = "https://github.com/romnn/cargo-feature-combinations/releases/download/v0.8.0/cargo-fc_0.8.0_windows_amd64.zip"
-url_api = "https://api.github.com/repos/romnn/cargo-feature-combinations/releases/assets/650847643"
+checksum = "sha256:37be7105567653c52ac78540359269b0b267f2ddbfbd8920e268a601a018e6b5"
+url = "https://github.com/romnn/cargo-feature-combinations/releases/download/v0.10.0/cargo-fc_0.10.0_windows_amd64.zip"
+url_api = "https://api.github.com/repos/romnn/cargo-feature-combinations/releases/assets/761373123"
 
 [[tools."github:romnn/cargo-watchdoc"]]
 version = "0.3.10"
@@ -175,71 +176,67 @@ url = "https://github.com/romnn/cargo-watchdoc/releases/download/v0.3.10/cargo-w
 url_api = "https://api.github.com/repos/romnn/cargo-watchdoc/releases/assets/392595130"
 
 [[tools."github:romnn/cooldown"]]
-version = "0.0.29"
+version = "0.0.33"
 backend = "github:romnn/cooldown"
 specifiers = ["latest"]
 
 [tools."github:romnn/cooldown"."platforms.linux-x64"]
-checksum = "sha256:b4f20f56ba0aa6059c4c0766e7d01fb712db0cdc912e7a8d600bcfa3c00a6cd2"
+checksum = "sha256:eed3e62a708c72a7b60a4e6bbe8cce0492b3e752fbd5a61e8b4821bc43408681"
 checksum_source = "mise-versions"
-url = "https://github.com/romnn/cooldown/releases/download/v0.0.29/cooldown_0.0.29_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/cooldown/releases/assets/713606189"
+url = "https://github.com/romnn/cooldown/releases/download/v0.0.33/cooldown_0.0.33_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/cooldown/releases/assets/794217584"
 
 [tools."github:romnn/cooldown"."platforms.macos-arm64"]
-checksum = "sha256:cdb24c8841bf8d53cc9c4b9ddd41c1efab4098c6849e39dcb671079f49392d86"
-url = "https://github.com/romnn/cooldown/releases/download/v0.0.29/cooldown_0.0.29_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/cooldown/releases/assets/713606253"
+checksum = "sha256:25c5bc5fb0f7115fae1402872b93c96b857c49fa1d41a8d0f722c4d9c4656d3a"
+url = "https://github.com/romnn/cooldown/releases/download/v0.0.33/cooldown_0.0.33_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/cooldown/releases/assets/794217587"
 
 [tools."github:romnn/cooldown"."platforms.windows-x64"]
-checksum = "sha256:0531e8f9f14125b47c842698f1c1328470b383a453b0194fc09bbf7058baf852"
-url = "https://github.com/romnn/cooldown/releases/download/v0.0.29/cooldown_0.0.29_windows_amd64.zip"
-url_api = "https://api.github.com/repos/romnn/cooldown/releases/assets/713606263"
+checksum = "sha256:354e528901ec9be93de7749ad4b4d94da2e743dd049e9612abf8e3614d6d6f05"
+url = "https://github.com/romnn/cooldown/releases/download/v0.0.33/cooldown_0.0.33_windows_amd64.zip"
+url_api = "https://api.github.com/repos/romnn/cooldown/releases/assets/794217583"
 
 [[tools."github:romnn/ghost-shot"]]
-version = "0.1.0"
+version = "0.1.1"
 backend = "github:romnn/ghost-shot"
 specifiers = ["latest"]
 
 [tools."github:romnn/ghost-shot"."platforms.linux-x64"]
-checksum = "sha256:c52751b2a24ada1119a3868f336807cd3925b59856a34f3671a8a92ae2339756"
+checksum = "sha256:728379b72f0e78ff197a3168f3199c488bf9bae298f92aabdaabba92df269c7c"
 checksum_source = "mise-versions"
-url = "https://github.com/romnn/ghost-shot/releases/download/v0.1.0/ghost-shot_0.1.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/ghost-shot/releases/assets/815435803"
+url = "https://github.com/romnn/ghost-shot/releases/download/v0.1.1/ghost-shot_0.1.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/ghost-shot/releases/assets/819088175"
 
 [tools."github:romnn/ghost-shot"."platforms.macos-arm64"]
-checksum = "sha256:bc53d33270ffa9b534a2d267771736a3a27161d34e23f4f717f92a6281cd47fe"
-checksum_source = "mise-versions"
-url = "https://github.com/romnn/ghost-shot/releases/download/v0.1.0/ghost-shot_0.1.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/ghost-shot/releases/assets/815435730"
+checksum = "sha256:9b30da5fdc31fc84e71f4643a7e2607ecca6cbfe935753e4198e252003a51ee0"
+url = "https://github.com/romnn/ghost-shot/releases/download/v0.1.1/ghost-shot_0.1.1_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/ghost-shot/releases/assets/819088128"
 
 [tools."github:romnn/ghost-shot"."platforms.windows-x64"]
-checksum = "sha256:72702cb51f61a8cf60f872be448180bbaba5d352257ee47b8f30a6717007eab9"
-checksum_source = "mise-versions"
-url = "https://github.com/romnn/ghost-shot/releases/download/v0.1.0/ghost-shot_0.1.0_windows_amd64.zip"
-url_api = "https://api.github.com/repos/romnn/ghost-shot/releases/assets/815435732"
+checksum = "sha256:b69bac76d6868b684c30dd158f15d18e8919f0939209345daa7e5d52beb1fe21"
+url = "https://github.com/romnn/ghost-shot/releases/download/v0.1.1/ghost-shot_0.1.1_windows_amd64.zip"
+url_api = "https://api.github.com/repos/romnn/ghost-shot/releases/assets/819088131"
 
 [[tools."github:romnn/illumine"]]
-version = "0.2.0"
+version = "0.2.1"
 backend = "github:romnn/illumine"
 specifiers = ["latest"]
 
 [tools."github:romnn/illumine"."platforms.linux-x64"]
-checksum = "sha256:d5fa698f3cb656edadb6d5898eb2767a71b9e0406ab8ad0c2ddd61eb72cf4f30"
+checksum = "sha256:92e968f88a0db4e69b4ee3f7e98c5907bab2eb5b67a86f5cef8c6355e6314bb3"
 checksum_source = "mise-versions"
-url = "https://github.com/romnn/illumine/releases/download/v0.2.0/illumine_0.2.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/815496880"
+url = "https://github.com/romnn/illumine/releases/download/v0.2.1/illumine_0.2.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/819062361"
 
 [tools."github:romnn/illumine"."platforms.macos-arm64"]
-checksum = "sha256:6d44aeb12113f444bfaadbb6454db54837750c517094aa350b9703db2a150097"
-checksum_source = "mise-versions"
-url = "https://github.com/romnn/illumine/releases/download/v0.2.0/illumine_0.2.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/815496868"
+checksum = "sha256:eb080b35039f86d49c7f03a93fdd0f0cc252e5e5398252bcc927f1d14b35c023"
+url = "https://github.com/romnn/illumine/releases/download/v0.2.1/illumine_0.2.1_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/819062314"
 
 [tools."github:romnn/illumine"."platforms.windows-x64"]
-checksum = "sha256:ae83fc5eea38afa2a2bbd8054cf7bd7d9b32997c4b3825a63390a2c5a9bfd57b"
-checksum_source = "mise-versions"
-url = "https://github.com/romnn/illumine/releases/download/v0.2.0/illumine_0.2.0_windows_amd64.zip"
-url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/815496976"
+checksum = "sha256:57e3b78bd20445e0f28dafb20c69f1bc2ca1b5549673c0921ee3e0e58be8cf4e"
+url = "https://github.com/romnn/illumine/releases/download/v0.2.1/illumine_0.2.1_windows_amd64.zip"
+url_api = "https://api.github.com/repos/romnn/illumine/releases/assets/819062312"
 
 [[tools."github:rust-cross/cargo-zigbuild"]]
 version = "0.24.1"
@@ -263,44 +260,41 @@ url = "https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.24.1/ca
 url_api = "https://api.github.com/repos/rust-cross/cargo-zigbuild/releases/assets/709674833"
 
 [[tools.go]]
-version = "1.27.3"
+version = "1.27.4"
 backend = "core:go"
 specifiers = ["latest"]
 
 [tools.go."platforms.linux-x64"]
-checksum = "sha256:65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
-url = "https://dl.google.com/go/go1.27.3.linux-amd64.tar.gz"
+checksum = "sha256:7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+url = "https://dl.google.com/go/go1.27.4.linux-amd64.tar.gz"
 
 [tools.go."platforms.macos-arm64"]
-checksum = "sha256:dd3908cf20959d798c1e06ebe5b72213f0505ce01373b40ce3110975a6cd99c2"
-url = "https://dl.google.com/go/go1.27.3.darwin-arm64.tar.gz"
+checksum = "sha256:91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4"
+url = "https://dl.google.com/go/go1.27.4.darwin-arm64.tar.gz"
 
 [tools.go."platforms.windows-x64"]
-checksum = "sha256:f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff"
-url = "https://dl.google.com/go/go1.27.3.windows-amd64.zip"
+checksum = "sha256:178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e"
+url = "https://dl.google.com/go/go1.27.4.windows-amd64.zip"
 
 [[tools.hugo]]
-version = "0.170.1"
+version = "0.171.0"
 backend = "aqua:gohugoio/hugo"
 specifiers = ["latest"]
 
 [tools.hugo."platforms.linux-x64"]
-checksum = "sha256:841a5462853aefc9942e4de1e8a5d75584b6a5181941e6ad3f1d745190e03cd8"
-checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.170.1/hugo_0.170.1_linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/759871396"
+checksum = "sha256:1529ee0f88812ade2f8b3dbea82f5947e39af2e95e1d68b2c184deb066180150"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.171.0/hugo_0.171.0_linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/813078539"
 
 [tools.hugo."platforms.macos-arm64"]
-checksum = "sha256:f7672f5e47f13c488ecd9ae96450ed9d2044629d60fe23570312e896c1918d73"
-checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.170.1/hugo_0.170.1_darwin-universal.pkg"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/759871553"
+checksum = "sha256:432d5077cbc728e003b0b129aa4b36dc5ed6d1dff5649701ffaac2ba474e869a"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.171.0/hugo_0.171.0_darwin-universal.pkg"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/813078723"
 
 [tools.hugo."platforms.windows-x64"]
-checksum = "sha256:e4a8bec642b5d18f451452fafb318bbb6b7f09e5208f3dca76a204c888c9e072"
-checksum_source = "mise-versions"
-url = "https://github.com/gohugoio/hugo/releases/download/v0.170.1/hugo_0.170.1_windows-amd64.zip"
-url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/759871573"
+checksum = "sha256:dfb3ce650476a9dd310f3a0a46af48e57842c7f19460bf2d5d17e023fe12b21f"
+url = "https://github.com/gohugoio/hugo/releases/download/v0.171.0/hugo_0.171.0_windows-amd64.zip"
+url_api = "https://api.github.com/repos/gohugoio/hugo/releases/assets/813078744"
 
 [[tools.task]]
 version = "3.54.0"
@@ -323,25 +317,25 @@ url = "https://github.com/go-task/task/releases/download/v3.54.0/task_windows_am
 url_api = "https://api.github.com/repos/go-task/task/releases/assets/604090005"
 
 [[tools.typos]]
-version = "1.52.0"
+version = "1.52.2"
 backend = "aqua:crate-ci/typos"
 specifiers = ["latest"]
 
 [tools.typos."platforms.linux-x64"]
-checksum = "sha256:6155d4114f9a0f5b8f6d4fda96266c9d5f6add71df80da7f684ee5e72eb14588"
+checksum = "sha256:3b13d1291281d39d01822e54035636487a7a0f228e70097899b1e33aeb0e7e93"
 checksum_source = "mise-versions"
-url = "https://github.com/crate-ci/typos/releases/download/v1.52.0/typos-v1.52.0-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/crate-ci/typos/releases/assets/703158772"
+url = "https://github.com/crate-ci/typos/releases/download/v1.52.2/typos-v1.52.2-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/crate-ci/typos/releases/assets/733787189"
 
 [tools.typos."platforms.macos-arm64"]
-checksum = "sha256:90724dd2905cb1ce033343c71ed60e52fe898674f882803e3110cd228e09e1c5"
-url = "https://github.com/crate-ci/typos/releases/download/v1.52.0/typos-v1.52.0-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/crate-ci/typos/releases/assets/703166489"
+checksum = "sha256:b8e7b8b81f28cc808fd763b6d935536e15ba1ef72613bbb6d628b58a891da7ef"
+url = "https://github.com/crate-ci/typos/releases/download/v1.52.2/typos-v1.52.2-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/crate-ci/typos/releases/assets/733789873"
 
 [tools.typos."platforms.windows-x64"]
-checksum = "sha256:7da6eb1932ad86921420a7198dbc9e62a10bcd995144704dc19b81d3fb802182"
-url = "https://github.com/crate-ci/typos/releases/download/v1.52.0/typos-v1.52.0-x86_64-pc-windows-msvc.zip"
-url_api = "https://api.github.com/repos/crate-ci/typos/releases/assets/703159242"
+checksum = "sha256:ab79036832cea0f2a21aa947731d39512250cc0f7a6a2f6add26262738a8cc11"
+url = "https://github.com/crate-ci/typos/releases/download/v1.52.2/typos-v1.52.2-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/crate-ci/typos/releases/assets/733790297"
 
 [[tools.zig]]
 version = "0.17.1"
