@@ -1,5 +1,6 @@
 ---
-title: Per-command differences
+title: Build a feature you never test
+description: Build a feature in every combination but leave it out when testing.
 weight: 6
 ---
 
@@ -11,11 +12,11 @@ weight: 6
 
 `cargo fc build` varies both features — four combinations, including the `gpu` ones:
 
-{{< terminal name="recipe-per-cmd-build" >}}
+{{< terminal "recipe-per-cmd-build" >}}
 
 `cargo fc test` applies the `subcommands.test` override and drops every combination containing `gpu` — two combinations:
 
-{{< terminal name="recipe-per-cmd-test" >}}
+{{< terminal "recipe-per-cmd-test" >}}
 
 The override applies to `test` only; `build`, `check`, and `clippy` keep the full matrix. Built-in short aliases (`t` → `test`) and `.cargo/config.toml` aliases that resolve to `test` inherit it automatically.
 
@@ -37,4 +38,4 @@ Compose target and command — this applies only when **both** match:
 exclude_features = { add = ["cuda"] }
 ```
 
-See [Per-command configuration]({{< relref "../configuration/per-command.md" >}}).
+See [Per-command configuration]({{< ref "../configuration/per-command.md" >}}).

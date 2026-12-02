@@ -1,80 +1,51 @@
 ---
 title: cargo-feature-combinations
-type: docs
-bookToc: false
+description: A cargo subcommand that runs a cargo command for every combination of a crate's features and reports which combinations fail.
+toc: false
+intro:
+  lead: Run cargo commands against **every combination** of a crate's features, and see which ones fail.
+  install:
+    - via: Homebrew
+      command: brew install --cask romnn/tap/cargo-fc
+    - via: Cargo
+      command: cargo install --locked cargo-feature-combinations
 ---
 
-<div class="cfc-hero">
-  <div class="cfc-hero__text">
-    <h1>cargo&#8209;feature&#8209;combinations</h1>
-    <p class="cfc-hero__lead">A <code>cargo</code> subcommand that runs a command against combinations of a crate's features and reports the results. Open source, MIT-licensed.</p>
-    <div class="cfc-hero__cmd">cargo fc check</div>
-    <div class="cfc-hero__actions">
-      <a class="cfc-btn cfc-btn--primary" href="{{< relref "/docs/introduction.md" >}}">Read the docs</a>
-      <a class="cfc-btn" href="https://github.com/romnn/cargo-feature-combinations">Source on GitHub</a>
-    </div>
-  </div>
-  <div class="cfc-hero__shot">
-    {{< terminal name="hero" >}}
-  </div>
-</div>
+{{< terminal "summary" >}}
 
-<div class="cfc-badges">
+A workspace whose `loader` package has one warning and an `experimental` feature that does not
+compile: `cargo fc` checks all four combinations and finds the two that fail, `[experimental]` and
+`[experimental, validation]`.
 
-[![build status](https://img.shields.io/github/actions/workflow/status/romnn/cargo-feature-combinations/build.yaml?label=build)](https://github.com/romnn/cargo-feature-combinations/actions/workflows/build.yaml)
-[![test status](https://img.shields.io/github/actions/workflow/status/romnn/cargo-feature-combinations/test.yaml?label=test)](https://github.com/romnn/cargo-feature-combinations/actions/workflows/test.yaml)
-[![crates.io](https://img.shields.io/crates/v/cargo-feature-combinations)](https://crates.io/crates/cargo-feature-combinations)
-[![docs.rs](https://img.shields.io/docsrs/cargo-feature-combinations/latest?label=docs.rs)](https://docs.rs/cargo-feature-combinations)
+## How it works
 
-</div>
+1. `cargo fc` reads each package's features and makes every combination of them, from none to all.
+2. It runs your cargo command once per combination, with `--no-default-features` and that
+   combination's `--features`.
+3. It prints one summary and exits with an error when any combination fails.
 
-## What it does
+A combination that ends up with the same features as a smaller one, because one of its features
+already turns on the others, is skipped. `Cargo.toml` can leave out or pin combinations.
 
-Cargo features are additive in principle, but a crate can compile with its default set and fail with `--no-default-features`, or fail only when two features are enabled together. Testing the default set — or `--all-features` — doesn't exercise those cases.
+## Get started
 
-`cargo fc` enumerates combinations of a crate's features, runs a `cargo` command against each, and prints one summary. It works on single crates and workspaces, can drive the run across several target triples, and can emit a JSON matrix for CI.
+In a crate or workspace, put `fc` between `cargo` and the command:
 
-<div class="cfc-cards">
-  <div class="cfc-card">
-    <h3>Feature matrix</h3>
-    <p>Runs a command against the powerset of a crate's features. Prune, restrict, or pin combinations from <code>Cargo.toml</code>.</p>
-  </div>
-  <div class="cfc-card">
-    <h3>Output modes</h3>
-    <p>Reduce output to warnings and errors, deduplicate diagnostics across combinations, or show only the summary.</p>
-  </div>
-  <div class="cfc-card">
-    <h3>CI matrix</h3>
-    <p><code>cargo fc matrix</code> prints a JSON matrix for a GitHub Actions build matrix — one row per combination.</p>
-  </div>
-  <div class="cfc-card">
-    <h3>Targets</h3>
-    <p>Check every combination across multiple target triples, with a zig-based driver for cross-compiling native-C dependencies.</p>
-  </div>
-</div>
-
-## Example
-
-```bash
-# Install
-cargo install --locked cargo-feature-combinations
-
-# Run a command across the feature matrix
+```sh
 cargo fc check
-cargo fc clippy
-cargo fc test
-
-# Warnings and errors only, deduplicated across combinations
-cargo fc --dedupe clippy
-
-# A JSON matrix for CI
-cargo fc matrix --pretty
 ```
 
-## Documentation
+Configure the matrix in the package's `Cargo.toml` when not every combination makes sense. For
+example, never enable two TLS backends together:
 
-- [Introduction]({{< relref "/docs/introduction.md" >}}) and [Installation]({{< relref "/docs/installation.md" >}}).
-- [Quick start]({{< relref "/docs/quick-start.md" >}}) — a first run and how to read the output.
-- [Configuration]({{< relref "/docs/configuration/_index.md" >}}) — shape the matrix, including per-target and per-command overrides.
-- [Recipes]({{< relref "/docs/recipes/_index.md" >}}) — configurations for common scenarios.
-- [Continuous integration]({{< relref "/docs/ci/_index.md" >}}) — use the matrix in GitHub Actions.
+```toml {title="Cargo.toml"}
+[package.metadata.cargo-fc]
+mutually_exclusive_features = [
+  ["native-tls", "rustls"],
+]
+```
+
+[Shaping the feature matrix]({{< ref "docs/configuration/feature-matrix.md" >}}) covers the other
+ways, such as skipping, requiring or grouping features. Continue with
+[Getting started]({{< ref "docs/getting-started.md" >}}); the README lists
+[every configuration key](https://github.com/romnn/cargo-feature-combinations#configuration).

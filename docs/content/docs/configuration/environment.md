@@ -1,5 +1,6 @@
 ---
 title: Child-process environment
+description: Set or remove environment variables for the cargo process of each combination, per workspace, package, target and command.
 weight: 6
 ---
 
@@ -47,14 +48,15 @@ A bare map is deliberately rejected:
 env = { RUST_BACKTRACE = "1" }
 ```
 
-Variable names must be nonempty and may not contain `=` or NUL. Values are
-literal strings, may be empty, and may not contain NUL. Cargo-fc does not
-interpolate `${VAR}` or resolve relative paths.
+Names and values have their own rules:
+
+- **Variable names** must be nonempty and may not contain `=` or NUL.
+- **Values** are literal strings, may be empty, and may not contain NUL. Cargo-fc does not
+  interpolate `${VAR}` or resolve relative paths.
 
 ## Precedence and inheritance
 
-Environment patches follow the normal [override model]({{< relref
-"override-model.md" >}}), broadest to narrowest:
+Environment patches follow the normal [override model]({{< ref "override-model.md" >}}), broadest to narrowest:
 
 1. workspace base
 2. workspace subcommand

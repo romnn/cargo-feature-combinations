@@ -1,0 +1,13 @@
+$ cargo fc --summary-only build
+[0m[1m[36m     Building [0m[2m[1/4][0m renderer ( features = [] )[0m
+[0m[1m[36m     Building [0m[2m[2/4][0m renderer ( features = [gpu] )[0m
+[0m[1m[36m     Building [0m[2m[3/4][0m renderer ( features = [gpu, simd] )[0m
+[0m[1m[36m     Building [0m[2m[4/4][0m renderer ( features = [simd] )[0m
+
+[0m[1m[36m    Finished [0m4 feature combinations for 1 package in 0.00s
+
+[0m[1m[32m        PASS [0mrenderer ( 0 errors, 0 warnings, features = [] )
+[0m[1m[32m        PASS [0mrenderer ( 0 errors, 0 warnings, features = [gpu] )
+[0m[1m[32m        PASS [0mrenderer ( 0 errors, 0 warnings, features = [gpu, simd] )
+[0m[1m[32m        PASS [0mrenderer ( 0 errors, 0 warnings, features = [simd] )
+

@@ -1,5 +1,6 @@
 ---
 title: Configured targets
+description: Declare the target triples to check, per workspace or package, and which commands run on all of them.
 weight: 1
 ---
 
@@ -40,7 +41,7 @@ The three states:
 
 A package-level `targets` key is a capability statement, not just a sweep default: it also filters an explicit `--target <triple>`. A package whose own list does not admit the requested triple is skipped with a warning — for `targets = []`, any triple other than the package's single effective target — so running one configured target at a time keeps the same package coverage as the full sweep. To deliberately override, combine `--target` with `--no-targets`.
 
-`targets` only selects which targets are visited. The [`target.'cfg(...)'`]({{< relref "../configuration/per-target.md" >}}) overrides still shape the feature matrix for each concrete target.
+`targets` only selects which targets are visited. The [`target.'cfg(...)'`]({{< ref "../configuration/per-target.md" >}}) overrides still shape the feature matrix for each concrete target.
 
 ## Precedence
 
@@ -53,11 +54,16 @@ For a command that supports targets, each package's target is resolved as:
 5. the host target.
 
 > [!WARNING]
-> **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To run a single target for one invocation, pass `--target <triple>` (replaces the workspace list, honoring package-level `targets` constraints) or `--no-targets` (ignore configured lists, fall back to Cargo's default single target). Combining both ignores package-level constraints too, forcing every selected package onto the explicit target.
+> **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To run a single target for one invocation, pass either flag:
+>
+> - **`--target <triple>`** replaces the workspace list, honoring package-level `targets` constraints.
+> - **`--no-targets`** ignores configured lists and falls back to Cargo's default single target.
+>
+> Combining both ignores package-level constraints too, forcing every selected package onto the explicit target.
 
 ## The host target runs as a plain build
 
-When a configured list names the host, `cargo fc` runs that target the way a bare `cargo check` would: no `--target` flag, and plain `cargo` as the [driver]({{< relref "drivers.md" >}}).
+When a configured list names the host, `cargo fc` runs that target the way a bare `cargo check` would: no `--target` flag, and plain `cargo` as the [driver]({{< ref "drivers.md" >}}).
 
 The flag would change nothing about *what* is built — Cargo already defaults to the host — but it changes *where* and *how*. Output moves from `target/debug` into `target/<triple>/`, so an ordinary `cargo build` in the same workspace can reuse none of it, and Cargo stops applying `build.rustflags` to build scripts and proc macros, fingerprinting those units differently from every other build in that directory. Listing your host among `targets` would otherwise cost a second full copy of the host build.
 
@@ -70,7 +76,7 @@ To build the host row under `target/<triple>/` like every other configured targe
 omit_host_target_flag = false
 ```
 
-Or per invocation with `--omit-host-target-flag=false`. This resolves per package-target like every other [flag]({{< relref "../configuration/flags.md" >}}), and only controls the injected flag; the host row's [driver]({{< relref "drivers.md" >}}) stays plain `cargo` unless you set `driver` yourself.
+Or per invocation with `--omit-host-target-flag=false`. This resolves per package-target like every other [flag]({{< ref "../configuration/flags.md" >}}), and only controls the injected flag; the host row's [driver]({{< ref "drivers.md" >}}) stays plain `cargo` unless you set `driver` yourself.
 
 ## Which commands expand targets
 
@@ -93,7 +99,7 @@ expand_targets = false
 Well-known plugins (`nextest`, `audit`, `deny`, `machete`, `udeps`, `leptos`, …) have their capability hint suppressed to avoid noise; this does not grant capability. Opt in or out explicitly with the same `subcommands.<name>` table. If configured targets exist but the command lacks the capability, `cargo fc` warns once and falls back to the single effective target; an explicit `expand_targets = false` is quiet.
 
 > [!CAUTION]
-> **`test` and `run` execute the binary.** The `targets` list is shared by all target-capable commands, but `check`/`clippy` only need the target's `rustc`, while `test`/`run` **run** the produced binary and can't execute a foreign target. Keep them host-only — narrow with `--target` or `--no-targets`.
+> **`test` and `run` execute the binary.** The `targets` list is shared by all target-capable commands, but `test`/`run` **run** the produced binary and can't execute a foreign target. Keep them host-only — narrow with `--target` or `--no-targets`. Every other command still runs build scripts, which compile C for the target in crates such as `ring`, `zstd-sys` or `openssl-sys`, so a foreign target needs the [cross C toolchain]({{< ref "drivers.md" >}}) that `cargo-zigbuild` supplies.
 
 ## Per-target package selection
 
@@ -112,8 +118,13 @@ exclude_packages = { add = ["wasm-app"] }
 
 ## Throughput: `--aggregate-targets`
 
-`--aggregate-targets` batches a combination's compatible configured targets into a single Cargo invocation (one `--target` per target) instead of one invocation per target. It's faster on many-core machines and reports results per target group. It falls back to serial execution for `run` and pruned summaries. Different resolved [drivers]({{< relref "drivers.md" >}}) or [child environments]({{< relref "../configuration/environment.md" >}}) split into separate aggregate invocations.
+`--aggregate-targets` batches a combination's compatible configured targets into a single Cargo invocation (one `--target` per target) instead of one invocation per target. It's faster on many-core machines and reports results per target group. It falls back to serial execution for `run` and pruned summaries. Different resolved [drivers]({{< ref "drivers.md" >}}) or [child environments]({{< ref "../configuration/environment.md" >}}) split into separate aggregate invocations.
 
-Each row now covers a combination's whole target group — note `targets = [...]` (plural), and one invocation per combination instead of one per target:
+Targets join a group only when they build with the same driver. In this example the host target
+builds with plain `cargo` and `wasm32-unknown-unknown` with `cargo-zigbuild`, the default drivers,
+so each combination still runs once per target, now one combination after the other:
 
-{{< terminal name="aggregate-targets" >}}
+{{< terminal "aggregate-targets" >}}
+
+When the targets share a driver, as with `driver = "cargo"` in a workspace without C dependencies,
+each row covers a combination's whole target group, shown as `targets = [...]`.

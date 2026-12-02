@@ -1,5 +1,6 @@
 ---
 title: Build drivers
+description: Which program builds each target, plain cargo for the host and cargo-zigbuild for the rest, and how to choose another.
 weight: 2
 ---
 
@@ -24,14 +25,14 @@ Override with `--driver <bin>` or in config:
 driver = "cargo-zigbuild"   # the cross-compile default; set "cargo" to opt out
 ```
 
-`driver` is a normal scalar setting, so it follows the same [precedence chain]({{< relref "../configuration/override-model.md" >}}) as everything else. `cargo fc` launches each package × target × command separately, so each can resolve its own driver:
+`driver` is a normal scalar setting, so it follows the same [precedence chain]({{< ref "../configuration/override-model.md" >}}) as everything else. `cargo fc` launches each package × target × command separately, so each can resolve its own driver:
 
 ```toml
 [package.metadata.cargo-fc.target.'cfg(target_arch = "wasm32")']
 driver = "cargo"            # build wasm for this crate with plain cargo
 ```
 
-The automatic host-vs-cross rule is itself addressable as the [`cfg(cross)` selector]({{< relref "../configuration/per-target.md#cfgcross" >}}) — it matches exactly the targets that would fall back to the cross driver, so `target.'cfg(cross)'` sections can pin a driver (or any other setting) for cross rows only, on whatever machine the matrix runs:
+The automatic host-vs-cross rule is itself addressable as the [`cfg(cross)` selector]({{< ref "../configuration/per-target.md#cfgcross" >}}) — it matches exactly the targets that would fall back to the cross driver, so `target.'cfg(cross)'` sections can pin a driver (or any other setting) for cross rows only, on whatever machine the matrix runs:
 
 ```toml
 [workspace.metadata.cargo-fc.target.'cfg(cross)']
@@ -52,4 +53,4 @@ Point `--driver` at any cargo wrapper (`cross`, `cargo-careful`, …), or set `c
 
 ## `CARGO_DRIVER`
 
-The resolved driver is exported to child processes as the `CARGO_DRIVER` environment variable, so build scripts and wrappers can see which driver was chosen. Explicit [child environment]({{< relref "../configuration/environment.md" >}}) config or CLI overrides win, including removal.
+The resolved driver is exported to child processes as the `CARGO_DRIVER` environment variable, so build scripts and wrappers can see which driver was chosen. Explicit [child environment]({{< ref "../configuration/environment.md" >}}) config or CLI overrides win, including removal.

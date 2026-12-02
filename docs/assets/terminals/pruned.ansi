@@ -1,0 +1,18 @@
+$ cargo fc --summary-only --show-pruned check --workspace
+[0m[1m[36m     Checking [0m[2m[1/5][0m app ( features = [] )[0m
+[0m[1m[36m     Checking [0m[2m[2/5][0m app ( features = [full] )[0m
+[0m[1m[36m     Checking [0m[2m[3/5][0m app ( features = [json] )[0m
+[0m[1m[36m     Checking [0m[2m[4/5][0m app ( features = [json, yaml] )[0m
+[0m[1m[36m     Checking [0m[2m[5/5][0m app ( features = [yaml] )[0m
+
+[0m[1m[36m    Finished [0m5 of 8 feature combinations for 1 package in 0.00s[0m[2m (3 pruned)[0m
+
+[0m[1m[32m        PASS [0mapp ( 0 errors, 0 warnings, features = [] )
+[0m[1m[32m        PASS [0mapp ( 0 errors, 0 warnings, features = [full] )
+[0m[2m        SKIP [0m[0mapp ( 0 errors, 0 warnings, features = [full, json] )[0m[2m ← equivalent to [full]
+[0m[0m[2m        SKIP [0m[0mapp ( 0 errors, 0 warnings, features = [full, json, yaml] )[0m[2m ← equivalent to [full]
+[0m[0m[2m        SKIP [0m[0mapp ( 0 errors, 0 warnings, features = [full, yaml] )[0m[2m ← equivalent to [full]
+[0m[0m[1m[32m        PASS [0mapp ( 0 errors, 0 warnings, features = [json] )
+[0m[1m[32m        PASS [0mapp ( 0 errors, 0 warnings, features = [json, yaml] )
+[0m[1m[32m        PASS [0mapp ( 0 errors, 0 warnings, features = [yaml] )
+

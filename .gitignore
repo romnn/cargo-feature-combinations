@@ -32,7 +32,7 @@ examples/**/target
 .cooldown.lock
 .cooldown-versions-*
 
-# hugo documentation site (docs/)
-docs/public
-docs/resources
-docs/.hugo_build.lock
+# The documentation site Hugo builds.
+/docs/public/
+/docs/resources/
+/docs/.hugo_build.lock

@@ -1,0 +1,57 @@
+$ cargo fc matrix --pretty
+[
+  {
+    "features": "",
+    "metadata": {
+      "ci": true,
+      "kind": "bin"
+    },
+    "name": "cli",
+    "target": "x86_64-unknown-linux-gnu"
+  },
+  {
+    "features": "color",
+    "metadata": {
+      "ci": true,
+      "kind": "bin"
+    },
+    "name": "cli",
+    "target": "x86_64-unknown-linux-gnu"
+  },
+  {
+    "features": "",
+    "metadata": {
+      "ci": true,
+      "kind": "lib"
+    },
+    "name": "engine",
+    "target": "x86_64-unknown-linux-gnu"
+  },
+  {
+    "features": "metrics",
+    "metadata": {
+      "ci": true,
+      "kind": "lib"
+    },
+    "name": "engine",
+    "target": "x86_64-unknown-linux-gnu"
+  },
+  {
+    "features": "metrics,tracing",
+    "metadata": {
+      "ci": true,
+      "kind": "lib"
+    },
+    "name": "engine",
+    "target": "x86_64-unknown-linux-gnu"
+  },
+  {
+    "features": "tracing",
+    "metadata": {
+      "ci": true,
+      "kind": "lib"
+    },
+    "name": "engine",
+    "target": "x86_64-unknown-linux-gnu"
+  }
+]

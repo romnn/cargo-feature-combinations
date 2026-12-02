@@ -1,0 +1,155 @@
+/* The landing page: the name, what it does, how to install it, then a real run. */
+.intro__header {
+  margin: 2rem 0 2.25rem;
+}
+
+.intro__title {
+  margin: 0 0 0.75rem;
+  font-size: clamp(2rem, 6vw, 3rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+
+.intro__lead {
+  max-width: 34rem;
+  margin: 0 0 1.75rem;
+  color: var(--muted);
+  font-size: 1.2rem;
+  line-height: 1.5;
+}
+
+.intro__lead strong {
+  color: var(--body-color);
+  font-weight: 600;
+}
+
+/* The install commands as plain rows: how each one installs, the command, and a copy button. */
+.commands {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  border-top: 1px solid var(--gray-200);
+}
+
+.command {
+  display: contents;
+}
+
+.command > * {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  border-bottom: 1px solid var(--gray-200);
+}
+
+.command__via {
+  padding-right: 1.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.command code {
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.command__word {
+  white-space: nowrap;
+}
+
+/* The button is a cell of its row, so it keeps the row's straight rule rather than its own rounded
+   corners. */
+.command .icon-button {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  justify-content: flex-end;
+  padding-left: 0.75rem;
+  color: var(--muted);
+}
+
+.command .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* The landing page's prose starts with the session, so it needs no gap of its own above it. */
+.intro .prose > .code:first-child {
+  margin-top: 0;
+}
+
+/* The run under the install commands is the page's picture, and the sentence after it its caption. */
+.intro .prose > .code:first-child + p {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+@media (max-width: 40rem) {
+  /* A phone stacks each install command under its label, and lets a long one wrap at its spaces. */
+  .commands {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .command__via {
+    grid-column: 1 / -1;
+    min-height: 0 !important;
+    padding-top: 0.6rem;
+    border-bottom: 0 !important;
+    font-size: 0.8rem;
+  }
+
+  .command code {
+    padding: 0.2rem 0 0.6rem;
+    font-size: 0.85rem;
+    white-space: normal;
+  }
+
+  /* The run keeps one row per line, so its summary keeps its columns, and scrolls sideways; the
+     fading right edge says that it goes on. */
+  .intro .prose > .code[data-lang="console"]:first-child .code__body {
+    white-space: pre;
+    overflow-wrap: normal;
+    text-indent: 0;
+  }
+
+  .intro .prose > .code[data-lang="console"]:first-child .code__view {
+    mask-image: linear-gradient(to right, #000 85%, transparent);
+  }
+}
+
+/* How it works: each step's number in a small mono badge, in the matrix's own counting. */
+.intro .prose ol {
+  padding-left: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.intro .prose ol > li {
+  position: relative;
+  padding-left: 2.4rem;
+  counter-increment: step;
+}
+
+.intro .prose ol > li + li {
+  margin-top: 0.6rem;
+}
+
+.intro .prose ol > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0.15em;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 1px solid var(--gray-200);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}

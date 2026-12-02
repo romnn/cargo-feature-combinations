@@ -1,11 +1,12 @@
 ---
 title: Per-target configuration
+description: Change the matrix for some target triples with cfg(...) sections, including cfg(cross) for rows that are cross-compiled.
 weight: 4
 ---
 
 # Per-target configuration
 
-Override configuration for specific targets using Cargo-style `cfg(...)` selectors. This uses the same forms and precedence as everything else — see [the override model]({{< relref "override-model.md" >}}) — applied at a narrower scope.
+Override configuration for specific targets using Cargo-style `cfg(...)` selectors. This uses the same forms and precedence as everything else — see [the override model]({{< ref "override-model.md" >}}) — applied at a narrower scope.
 
 Overrides live under:
 
@@ -39,7 +40,7 @@ the value exists only in the ambient environment:
 env = { remove = ["ORT_LIB_PATH"] }
 ```
 
-See [Child-process environment]({{< relref "environment.md" >}}) for the map
+See [Child-process environment]({{< ref "environment.md" >}}) for the map
 patch grammar and its interaction with cargo-fc's own variables.
 
 ## Patch semantics recap
@@ -67,7 +68,7 @@ Two spellings are rejected as hard errors:
 
 ## `cfg(cross)`
 
-`cross` is a cargo-fc predicate, not a rustc cfg: it matches exactly when the section's evaluated target differs from the rustc host — the same rule the [automatic driver default]({{< relref "../targets/drivers.md" >}}) uses to decide between plain `cargo` and `cargo-zigbuild`. Use it for policy about cross-compilation itself, which no `target_*` predicate can express because it depends on the machine running the matrix, not on the target alone:
+`cross` is a cargo-fc predicate, not a rustc cfg: it matches exactly when the section's evaluated target differs from the rustc host — the same rule the [automatic driver default]({{< ref "../targets/drivers.md" >}}) uses to decide between plain `cargo` and `cargo-zigbuild`. Use it for policy about cross-compilation itself, which no `target_*` predicate can express because it depends on the machine running the matrix, not on the target alone:
 
 ```toml
 # nvcc cannot cross-compile: drop the CUDA rows only when the target is not
@@ -118,4 +119,4 @@ These apply to every concrete effective target, including single-target runs sel
 
 ## Combining with commands
 
-A `target.'cfg(...)'.subcommands.<command>` section applies only when **both** the target matches and the command is selected — see [Per-command configuration]({{< relref "per-command.md" >}}).
+A `target.'cfg(...)'.subcommands.<command>` section applies only when **both** the target matches and the command is selected — see [Per-command configuration]({{< ref "per-command.md" >}}).

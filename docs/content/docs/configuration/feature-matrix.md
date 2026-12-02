@@ -1,5 +1,6 @@
 ---
 title: Shaping the feature matrix
+description: Every key that removes, restricts, pins or groups feature combinations, and how cargo fc prunes redundant ones.
 weight: 2
 ---
 
@@ -79,10 +80,10 @@ each independent-feature subset crossed with no backend, CUDA, Core ML, or
 WebGPU. A newly added feature remains visible automatically; a newly added
 backend also varies freely until it is deliberately added to the group.
 
-Multiple groups are allowed but must be disjoint. `include_feature_sets` can
-still add an exact combination containing
-multiple group members, while a non-empty `allow_feature_sets` remains the
-complete matrix and ignores the groups.
+Multiple groups are allowed but must be disjoint. Two keys are not bound by the groups:
+
+- **`include_feature_sets`** can still add an exact combination containing multiple group members.
+- **`allow_feature_sets`**, when non-empty, remains the complete matrix and ignores the groups.
 
 If `include_features` pins a group member, that member becomes the only group
 choice — pinned features are added to every combination, so this holds even
@@ -129,9 +130,10 @@ exclude_feature_sets = [
 ]
 ```
 
-Together these keys make every combination enable exactly one backend. `[]`
-and `[logging]` are dropped, while `[rustls-webpki-roots]`, `[default]`, and
-`[logging, native-tls]` stay.
+Together these keys make every combination enable exactly one backend:
+
+- **`[]` and `[logging]`** are dropped.
+- **`[rustls-webpki-roots]`, `[default]` and `[logging, native-tls]`** stay.
 
 The `exclude_feature_sets` entries are needed because
 `mutually_exclusive_features` only looks at the features a combination names,
@@ -139,16 +141,19 @@ not at the features they imply. Without them, `[native-tls, rustls-webpki-roots]
 would stay and enable both backends. Add an entry whenever a new feature
 implies a group member.
 
-With several groups, a combination must meet every one of them. Like the
-exclusion rules, the groups do not filter `include_feature_sets`, and a
-non-empty `allow_feature_sets` remains the complete matrix and ignores them.
+With several groups, a combination must meet every one of them. Like the exclusion rules, the
+groups leave two keys alone:
 
-An empty group is a configuration error, because no combination can meet it.
-It is also an error when the groups drop every generated combination and
-nothing else, such as `include_feature_sets`, keeps the matrix non-empty.
-That usually means `exclude_features` or `only_features` removes every
-feature that reaches a member, and an empty matrix would otherwise look like
-a passing run.
+- **`include_feature_sets`** is not filtered by the groups.
+- **`allow_feature_sets`**, when non-empty, remains the complete matrix and ignores them.
+
+Two setups are configuration errors:
+
+- **An empty group**, because no combination can meet it.
+- **Groups that drop every generated combination** while nothing else, such as
+  `include_feature_sets`, keeps the matrix non-empty. That usually means `exclude_features` or
+  `only_features` removes every feature that reaches a member, and an empty matrix would otherwise
+  look like a passing run.
 
 The safety limit from [`max_combinations`](#max_combinations) counts
 combinations before the groups drop any.
@@ -214,7 +219,7 @@ isolated_feature_sets = [
 ]
 ```
 
-The full powerset here is 2⁶ = 64 combinations; the isolated sets reduce it to 2³ + 2³ − 1 = 15 (the shared empty set is merged). Other configuration options are still respected. See [Large feature sets]({{< relref "../recipes/large-feature-sets.md" >}}).
+The full powerset here is 2⁶ = 64 combinations; the isolated sets reduce it to 2³ + 2³ − 1 = 15 (the shared empty set is merged). Other configuration options are still respected. See [Independent feature groups]({{< ref "../recipes/large-feature-sets.md" >}}).
 
 ## `skip_optional_dependencies`
 
@@ -224,7 +229,7 @@ Cargo generates an implicit feature for each optional dependency (e.g. an option
 skip_optional_dependencies = true
 ```
 
-Useful when optional dependencies would otherwise blow up the matrix. See [Optional dependencies]({{< relref "../recipes/optional-dependencies.md" >}}).
+Useful when optional dependencies would otherwise blow up the matrix. See [Optional dependencies]({{< ref "../recipes/optional-dependencies.md" >}}).
 
 ## `no_empty_feature_set`
 
@@ -242,16 +247,17 @@ no_empty_feature_set = true
 max_combinations = 250000
 ```
 
-Mutually exclusive groups are counted after applying their constraint. For
-`u` unconstrained features and groups of effective sizes `n₁, n₂, …`, the
-global base count is `2ᵘ × (n₁ + 1) × (n₂ + 1) × …`.
+The two kinds of groups count differently:
 
-Required feature groups are not: the limit counts combinations before
-[`required_feature_groups`](#required_feature_groups) drops any.
+- **Mutually exclusive groups** are counted after applying their constraint. For `u` unconstrained
+  features and groups of effective sizes `n₁, n₂, …`, the global base count is
+  `2ᵘ × (n₁ + 1) × (n₂ + 1) × …`.
+- **Required feature groups** are not: the limit counts combinations before
+  [`required_feature_groups`](#required_feature_groups) drops any.
 
 ## `matrix`
 
-Attach custom metadata to every row a package emits in `cargo fc matrix`. See [The matrix subcommand]({{< relref "../commands/matrix.md" >}}).
+Attach custom metadata to every row a package emits in `cargo fc matrix`. See [The matrix subcommand]({{< ref "../commands/matrix.md" >}}).
 
 ```toml
 matrix = { kind = "ci" }
@@ -272,7 +278,7 @@ Enabling a feature of an optional dependency counts too: Cargo turns on the depe
 
 Pruning is **on by default and needs no configuration** — whatever your features, the smaller equivalent combination is kept and the redundant supersets are dropped. `--show-pruned` reveals what was dropped and why (the `SKIP` rows are each equivalent to `[full]`):
 
-{{< terminal name="pruned" >}}
+{{< terminal "pruned" >}}
 
 You should not need to change this, but you can turn it off to check every generated combination regardless of unification — with `--prune-implied=false` for one run, or in config:
 
@@ -281,8 +287,8 @@ You should not need to change this, but you can turn it off to check every gener
 prune_implied = false
 ```
 
-See also [`--show-pruned` and `--prune-implied`]({{< relref "../commands/output-modes.md#pruning---show-pruned-and---prune-implied" >}}).
+See also [`--show-pruned` and `--prune-implied`]({{< ref "../commands/output-modes.md#pruning---show-pruned-and---prune-implied" >}}).
 
 ---
 
-All of these keys can be refined per target and per command using the same patch syntax. That's the [override model]({{< relref "override-model.md" >}}).
+All of these keys can be refined per target and per command using the same patch syntax. That's the [override model]({{< ref "override-model.md" >}}).

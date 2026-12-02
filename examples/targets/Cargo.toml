@@ -14,6 +14,3 @@ targets = [
   "x86_64-unknown-linux-gnu",
   "wasm32-unknown-unknown",
 ]
-# `check` never links, so plain cargo cross-checks fine without a C toolchain.
-# (Cross-compiling native-C deps would use the cargo-zigbuild default instead.)
-driver = "cargo"

@@ -1,9 +1,10 @@
 ---
-title: Large feature sets
+title: Independent feature groups
+description: Check independent groups of features without crossing them, with isolated_feature_sets.
 weight: 4
 ---
 
-# Large, independent feature sets
+# Independent feature groups
 
 **Scenario:** a codec crate supports several serialization **formats** and, independently, several **compression** codecs. The two axes are orthogonal — the format code doesn't care which codec is enabled — so a full powerset over all six features is mostly redundant.
 
@@ -13,7 +14,7 @@ Instead of one powerset over all six features, `cargo fc` builds a **sub-matrix 
 
 This turns multiplicative growth into additive growth. The full powerset would be 2⁶ = 64 combinations; the isolated sets reduce it to 2³ + 2³ − 1 = 15 (the shared empty set is merged):
 
-{{< terminal name="recipe-large" >}}
+{{< terminal "recipe-large" >}}
 
 ## When to raise the safety limit
 
@@ -34,5 +35,5 @@ when features are alternatives rather than independent sub-matrices.
 `required_feature_groups` does not help with the limit: it removes
 combinations only after they are counted.
 
-See [`mutually_exclusive_features`]({{< relref "../configuration/feature-matrix.md#mutually_exclusive_features" >}})
-and [`isolated_feature_sets`]({{< relref "../configuration/feature-matrix.md#isolated_feature_sets" >}}).
+See [`mutually_exclusive_features`]({{< ref "../configuration/feature-matrix.md#mutually_exclusive_features" >}})
+and [`isolated_feature_sets`]({{< ref "../configuration/feature-matrix.md#isolated_feature_sets" >}}).

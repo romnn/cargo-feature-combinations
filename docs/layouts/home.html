@@ -1,0 +1,25 @@
+{{- /* cargo-feature-combinations' landing page: what it is and how to install it, then
+       content/_index.md, which opens with a real run and says how it works. */ -}}
+{{- define "main" }}
+<div class="landing intro">
+  {{- with .Params.intro }}
+  <header class="intro__header">
+    {{- /* The name breaks after a hyphen on a narrow screen rather than overflowing it. */}}
+    <h1 class="intro__title">{{ replace $.Title "-" "-<wbr>" | safeHTML }}</h1>
+    <p class="intro__lead">{{ $.RenderString .lead }}</p>
+    <div class="commands">
+      {{- range .install }}
+      <div class="command">
+        <span class="command__via">{{ .via }}</span>
+        {{- /* Each word stays whole, so a phone wraps a long command at its spaces only; the outer span keeps the
+               words one flex item, so the spaces between them stay. */}}
+        <code><span>{{ range $i, $word := split .command " " }}{{ if $i }} {{ end }}<span class="command__word">{{ $word }}</span>{{ end }}</span></code>
+        <button type="button" class="icon-button" data-copy="{{ .command }}" aria-label="Copy the {{ .via }} command">{{ partial "recto/icon.html" "copy" }}{{ partial "recto/icon.html" "check" }}</button>
+      </div>
+      {{- end }}
+    </div>
+  </header>
+  {{- end }}
+  <div class="prose">{{ partial "recto/content.html" . }}</div>
+</div>
+{{- end }}

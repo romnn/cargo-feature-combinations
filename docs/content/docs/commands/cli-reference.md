@@ -1,5 +1,6 @@
 ---
 title: CLI reference
+description: Every cargo fc flag, subcommand and environment variable, as cargo fc --help lists them.
 weight: 4
 ---
 
@@ -18,7 +19,7 @@ cargo fc [+toolchain] [OPTIONS] [CARGO_OPTIONS] [CARGO_SUBCOMMAND]
 
 | Subcommand | Description |
 |---|---|
-| `matrix [COMMAND]` | Print the JSON feature-combination matrix to stdout. Add `--pretty` for indented JSON. `COMMAND` is an optional cargo subcommand whose per-command configuration the matrix should reflect. See [The matrix subcommand]({{< relref "matrix.md" >}}) and `cargo fc matrix --help`. |
+| `matrix [COMMAND]` | Print the JSON feature-combination matrix to stdout. Add `--pretty` for indented JSON. `COMMAND` is an optional cargo subcommand whose per-command configuration the matrix should reflect. See [The matrix subcommand]({{< ref "matrix.md" >}}) and `cargo fc matrix --help`. |
 | `version` | Print version information. |
 
 Both are cargo-fc's own subcommands: they print and exit, so they parse everything after their token themselves instead of forwarding it to Cargo. `cargo fc matrix --help` prints the matrix help (not the matrix), and an argument neither subcommand can honor is an error rather than a silently dropped token.
@@ -46,12 +47,12 @@ Both are cargo-fc's own subcommands: they print and exit, so they parse everythi
 | `--aggregate-targets` | Batch a combination's configured targets into a single Cargo invocation (one `--target` each). Faster on many cores; falls back to serial for `run` and pruned summaries. |
 | `--no-targets` | Ignore configured target lists for this run; use Cargo's default single target (`--target`, then `CARGO_BUILD_TARGET`, then host). With an explicit `--target <triple>` this also lifts package-level `targets` constraints, forcing every selected package onto that triple. |
 | `--install-missing-targets` | Install missing Rust target components with `rustup` before running. Explicit opt-in — may mutate the toolchain and use the network. |
-| `--omit-host-target-flag` | Build a configured target that is the host without an injected `--target`, sharing `target/debug` with an ordinary `cargo build`. On by default; `=false` builds it under `target/<triple>/` like every other configured target. See [Configured targets]({{< relref "../targets/configured-targets.md#the-host-target-runs-as-a-plain-build" >}}). |
-| `--driver <bin>` | Program invoked in place of `cargo` for each build (e.g. `cargo-zigbuild`, `cross`). See [Build drivers]({{< relref "../targets/drivers.md" >}}). |
-| `--env <KEY=VALUE>` | Set a variable in every matrix-cell Cargo process (repeatable; the last value for a key wins). Overrides scoped [`env` config]({{< relref "../configuration/environment.md" >}}). |
+| `--omit-host-target-flag` | Build a configured target that is the host without an injected `--target`, sharing `target/debug` with an ordinary `cargo build`. On by default; `=false` builds it under `target/<triple>/` like every other configured target. See [Configured targets]({{< ref "../targets/configured-targets.md#the-host-target-runs-as-a-plain-build" >}}). |
+| `--driver <bin>` | Program invoked in place of `cargo` for each build (e.g. `cargo-zigbuild`, `cross`). See [Build drivers]({{< ref "../targets/drivers.md" >}}). |
+| `--env <KEY=VALUE>` | Set a variable in every matrix-cell Cargo process (repeatable; the last value for a key wins). Overrides scoped [`env` config]({{< ref "../configuration/environment.md" >}}). |
 | `--unset-env <KEY>` | Remove a variable from every matrix-cell Cargo process (repeatable). Applied before CLI `--env` additions. |
 
-Most boolean flags can also be set as [defaults in `Cargo.toml`]({{< relref "../configuration/flags.md" >}}); CLI flags always win for a single invocation.
+Most boolean flags can also be set as [defaults in `Cargo.toml`]({{< ref "../configuration/flags.md" >}}); CLI flags always win for a single invocation.
 
 ## Environment variables
 

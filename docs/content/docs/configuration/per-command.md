@@ -1,5 +1,6 @@
 ---
 title: Per-command configuration
+description: Change the matrix for one cargo command, such as building a feature that is never tested, and give custom commands target support.
 weight: 5
 ---
 
@@ -50,9 +51,19 @@ env = { add = { ORT_STRATEGY = "download" } }
 
 ## Aliases inherit command overrides
 
-Built-in short aliases (`t` → `test`, `b` → `build`, …) and your own `.cargo/config.toml` aliases that resolve to a built-in inherit the override automatically, the same way [configured targets]({{< relref "../targets/configured-targets.md" >}}) and flag defaults resolve aliases.
+Built-in short aliases (`t` → `test`, `b` → `build`, …) and your own `.cargo/config.toml` aliases that resolve to a built-in inherit the override automatically, the same way [configured targets]({{< ref "../targets/configured-targets.md" >}}) and flag defaults resolve aliases.
 
-cargo-fc resolves aliases as Cargo does. A user alias may shadow the short forms `b`, `c`, `d`, `r`, `t`, and `rm` and the external `clippy`, but never a full built-in name such as `check`. A shadowing alias that resolves to `build`, `check`, `clippy`, `doc`, `test`, or `run` takes the override, diagnostics mode, and target handling of that command: with `c = "clippy"`, `subcommands.c` applies if present, and otherwise `subcommands.clippy`. One that resolves to any other command, such as `t = "nextest run"`, keeps its built-in meaning, so `cargo fc t` plans as `test` and Cargo runs the alias. Aliases come from `.cargo/config.toml`, looked up from the directory cargo-fc runs in or the one `-C` names, and from `CARGO_ALIAS_*` variables, including those `--env` and `--unset-env` change when commands run (`cargo fc matrix` ignores both). An `env` patch in the manifest cannot redirect an alias, because the patch itself depends on the command the alias selects.
+cargo-fc resolves aliases as Cargo does. A user alias may shadow the short forms `b`, `c`, `d`, `r`, `t`, and `rm` and the external `clippy`, but never a full built-in name such as `check`. What a shadowing alias does depends on what it resolves to:
+
+- **`build`, `check`, `clippy`, `doc`, `test`, or `run`**: it takes the override, diagnostics mode, and target handling of that command. With `c = "clippy"`, `subcommands.c` applies if present, and otherwise `subcommands.clippy`.
+- **Any other command**, such as `t = "nextest run"`: it keeps its built-in meaning, so `cargo fc t` plans as `test` and Cargo runs the alias.
+
+Aliases come from two places:
+
+- **`.cargo/config.toml`**, looked up from the directory cargo-fc runs in or the one `-C` names.
+- **`CARGO_ALIAS_*` variables**, including those `--env` and `--unset-env` change when commands run (`cargo fc matrix` ignores both).
+
+An `env` patch in the manifest cannot redirect an alias, because the patch itself depends on the command the alias selects.
 
 ## Composing target and command
 
@@ -72,7 +83,7 @@ The feature-matrix layers then resolve broad-to-narrow (later wins):
 
 ## `expand_targets`: giving a custom command target capability
 
-Built-in commands (`check`, `clippy`, `build`, `doc`, `test`, `run`, and `matrix`) already know how to expand [configured targets]({{< relref "../targets/configured-targets.md" >}}). A custom subcommand that doesn't resolve to a built-in needs an explicit opt-in:
+Built-in commands (`check`, `clippy`, `build`, `doc`, `test`, `run`, and `matrix`) already know how to expand [configured targets]({{< ref "../targets/configured-targets.md" >}}). A custom subcommand that doesn't resolve to a built-in needs an explicit opt-in:
 
 ```toml
 [workspace.metadata.cargo-fc.subcommands.my-custom-cmd]

@@ -1,5 +1,6 @@
 ---
 title: Optional dependencies
+description: Keep the features Cargo creates for optional dependencies out of the matrix.
 weight: 2
 ---
 
@@ -11,7 +12,7 @@ weight: 2
 
 With `skip_optional_dependencies = true`, the implicit `redis-backend` and `sled-backend` features are removed from the matrix; only the real `compression` feature is varied. Checking just the `store` package shows two combinations:
 
-{{< terminal name="recipe-optional" >}}
+{{< terminal "recipe-optional" >}}
 
 Without the flag, the same crate would vary all three features (`redis-backend`, `sled-backend`, `compression`) — 2³ = 8 combinations. (This applies to optional crates.io dependencies too, not just local path crates.)
 
@@ -27,4 +28,4 @@ include_feature_sets = [
 ]
 ```
 
-See [`skip_optional_dependencies`]({{< relref "../configuration/feature-matrix.md#skip_optional_dependencies" >}}) and [`include_feature_sets`]({{< relref "../configuration/feature-matrix.md#include_feature_sets" >}}).
+See [`skip_optional_dependencies`]({{< ref "../configuration/feature-matrix.md#skip_optional_dependencies" >}}) and [`include_feature_sets`]({{< ref "../configuration/feature-matrix.md#include_feature_sets" >}}).

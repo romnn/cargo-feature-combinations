@@ -1,0 +1,37 @@
+$ cargo fc --summary-only check
+[0m[1m[36m     Checking [0m[2m[ 1/16][0m http-client ( features = [] )[0m
+[0m[1m[36m     Checking [0m[2m[ 2/16][0m http-client ( features = [boring] )[0m
+[0m[1m[36m     Checking [0m[2m[ 3/16][0m http-client ( features = [boring, logging] )[0m
+[0m[1m[36m     Checking [0m[2m[ 4/16][0m http-client ( features = [boring, logging, metrics] )[0m
+[0m[1m[36m     Checking [0m[2m[ 5/16][0m http-client ( features = [boring, metrics] )[0m
+[0m[1m[36m     Checking [0m[2m[ 6/16][0m http-client ( features = [logging] )[0m
+[0m[1m[36m     Checking [0m[2m[ 7/16][0m http-client ( features = [logging, metrics] )[0m
+[0m[1m[36m     Checking [0m[2m[ 8/16][0m http-client ( features = [logging, metrics, native-tls] )[0m
+[0m[1m[36m     Checking [0m[2m[ 9/16][0m http-client ( features = [logging, metrics, rustls] )[0m
+[0m[1m[36m     Checking [0m[2m[10/16][0m http-client ( features = [logging, native-tls] )[0m
+[0m[1m[36m     Checking [0m[2m[11/16][0m http-client ( features = [logging, rustls] )[0m
+[0m[1m[36m     Checking [0m[2m[12/16][0m http-client ( features = [metrics] )[0m
+[0m[1m[36m     Checking [0m[2m[13/16][0m http-client ( features = [metrics, native-tls] )[0m
+[0m[1m[36m     Checking [0m[2m[14/16][0m http-client ( features = [metrics, rustls] )[0m
+[0m[1m[36m     Checking [0m[2m[15/16][0m http-client ( features = [native-tls] )[0m
+[0m[1m[36m     Checking [0m[2m[16/16][0m http-client ( features = [rustls] )[0m
+
+[0m[1m[36m    Finished [0m16 feature combinations for 1 package in 0.00s
+
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [boring] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [boring, logging] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [boring, logging, metrics] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [boring, metrics] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [logging] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [logging, metrics] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [logging, metrics, native-tls] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [logging, metrics, rustls] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [logging, native-tls] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [logging, rustls] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [metrics] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [metrics, native-tls] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [metrics, rustls] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [native-tls] )
+[0m[1m[32m        PASS [0mhttp-client ( 0 errors, 0 warnings, features = [rustls] )
+
