@@ -41,9 +41,7 @@
     <picture>
         <source
             media="(prefers-color-scheme: light)"
-            srcset="
-                https://raw.githubusercontent.com/romnn/cargo-feature-combinations/main/docs/screenshots/hero-light.png
-            "
+            srcset="https://raw.githubusercontent.com/romnn/cargo-feature-combinations/main/docs/screenshots/hero-light.png"
         />
         <img
             width="90%"
