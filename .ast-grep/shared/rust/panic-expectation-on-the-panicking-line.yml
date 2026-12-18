@@ -1,0 +1,26 @@
+id: panic-expectation-on-the-panicking-line
+language: Rust
+severity: error
+message:
+  "Expect a panicking lint on the statement or expression that panics, not on the whole function,
+  impl, trait or module"
+note:
+  "An item-level expectation exempts every later unwrap, expect, panic or index in that item without
+  review. Put the attribute on the `let` statement or a block around just the panicking call, with
+  the reason for that one call."
+rule:
+  kind: attribute_item
+  regex: "^#\\[expect\\((?s:.*)clippy::(expect_used|unwrap_used|panic|unreachable|todo|unimplemented|indexing_slicing)"
+  # Attributes stack in front of their item, so look past the rest of the stack to the item itself.
+  precedes:
+    any:
+      - kind: function_item
+      - kind: impl_item
+      - kind: trait_item
+      - kind: mod_item
+    stopBy:
+      not:
+        any:
+          - kind: attribute_item
+          - kind: line_comment
+          - kind: block_comment

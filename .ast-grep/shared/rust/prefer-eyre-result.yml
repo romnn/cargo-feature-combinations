@@ -1,0 +1,22 @@
+id: prefer-eyre-result
+language: Rust
+severity: warning
+message: "Spell `Result<T, eyre::Report>` as `eyre::Result<T>`."
+note: |
+  `eyre::Result<T>` is `Result<T, eyre::Report>` with the error parameter defaulted, so both name
+  the same type. Using the alias everywhere keeps eyre-returning signatures uniform and puts the
+  `eyre::` prefix, which marks an untyped error stack, at the front of the type. A result with any
+  other error type keeps its explicit spelling. A fully qualified `color_eyre::eyre::Report` is
+  not matched; import `color_eyre::eyre` first, and the fix applies.
+rule:
+  any:
+    - pattern:
+        context: type Probe = Result<$T, eyre::Report>;
+        selector: generic_type
+    - pattern:
+        context: type Probe = std::result::Result<$T, eyre::Report>;
+        selector: generic_type
+    - pattern:
+        context: type Probe = core::result::Result<$T, eyre::Report>;
+        selector: generic_type
+fix: eyre::Result<$T>

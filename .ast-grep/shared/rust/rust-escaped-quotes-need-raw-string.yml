@@ -1,0 +1,12 @@
+id: rust-escaped-quotes-need-raw-string
+language: Rust
+severity: warning
+message: 'String escapes quotes or backslashes — write it as a raw string, r"..." or r#"..."#.'
+note:
+  "Escaped quotes and doubled backslashes make the reader unescape the text in their head; a raw
+  string shows JSON, TOML, shell and regular expressions as they are. A literal that also needs
+  another escape, such as \\n, \\t or \\x1b, is left alone."
+rule:
+  kind: string_literal
+  # Every escape is \" or \\, and there is at least one, so a raw string says the same thing.
+  regex: '^"(?:[^"\\]|\\["\\])*\\["\\](?:[^"\\]|\\["\\])*"$'

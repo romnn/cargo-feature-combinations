@@ -1,0 +1,12 @@
+id: prefer-len-matcher
+language: Rust
+severity: warning
+message: "Assert a collection's size with the len() matcher instead of its length."
+note:
+  "Asserting on .len() only prints the number. Prefer assert_that!(value, len(eq(3))), or
+  assert_that!(value, is_empty()) for zero, so a failure shows the elements themselves. The matcher
+  needs a Debug collection: a String's .len() counts bytes and has no matcher equivalent, so keep it
+  and add an ast-grep-ignore comment with the reason."
+rule:
+  pattern: assert_that!($$$ARGS)
+  regex: "(?s)^assert_that!\\(\\s*(?:[^,()\\[\\]]|\\((?:[^()]|\\([^()]*\\))*\\)|\\[[^\\[\\]]*\\])*\\.len\\(\\)\\s*,.*\\)$"

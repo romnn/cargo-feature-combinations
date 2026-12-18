@@ -1,0 +1,13 @@
+id: no-decorative-comments
+language: Rust
+severity: error
+message: "Avoid decorative comment separators — split code into smaller functions or files instead."
+note: "If a section comment feels necessary, use a concise plain comment without visual decoration."
+rule:
+  kind: line_comment
+  any:
+    - regex: "^//\\s*[-=~*#─━═╌╍┄┅┈┉—–]{3,}\\s*$"
+    - regex: "^//\\s*[-─━═╌╍┄┅┈┉—–]{2,}\\s+\\S"
+    - regex: "^//\\s*[-=~*#─━═╌╍┄┅┈┉—–]{3,}\\s+\\S"
+  not:
+    regex: "^//\\s*[-=~*#─━═╌╍┄┅┈┉—–]{3,}\\s+=\\s"

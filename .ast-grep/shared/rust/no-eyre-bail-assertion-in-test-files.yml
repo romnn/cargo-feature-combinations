@@ -1,0 +1,51 @@
+id: no-eyre-bail-assertion-in-test-files
+language: Rust
+severity: error
+message: "`if cond { bail!(..) }` in a test is an assertion — assert with googletest instead."
+note: |
+  A test that guards a condition and bails is an assertion written the long way: the failure
+  carries the message but not the value that broke it. Assert with `assert_that!` and a
+  structural matcher, which prints what the test actually saw.
+  Only this shape is reported. `eyre::bail!` stays right for the forms that are not
+  assertions — `let Err(err) = op() else { bail!(..) }`, an `Ok(_) => bail!(..)` arm for an
+  expected failure, an `if let` that destructures, and an `else` branch — and library, service
+  and CLI code may bail however it likes.
+  Where a guard really cannot become a matcher, suppress at the call site with
+  `// ast-grep-ignore: no-eyre-bail-assertion-in-test-files` on the line immediately above it,
+  keeping the explanation above that directive.
+  Test code is selected the same way as for `no-eyre-ensure-in-test-files`; see that rule for
+  how a test module beside its code should be named to be covered.
+files:
+  - "tests/**"
+  - "**/tests/**"
+  - "**/tests.rs"
+  - "**/integration_tests.rs"
+  - "**/integration_tests/**"
+  - "**/test_support.rs"
+  - "**/test_support/**"
+  - "**/test_fixtures.rs"
+  - "**/*_tests.rs"
+  - "**/*_fixtures.rs"
+  - "**/*_test_env.rs"
+utils:
+  # The block a plain `if` guards. An `if let` destructures rather than asserts, so it is left
+  # alone, and an `else` block sits under `else_clause` and never matches here.
+  plain-if-guard:
+    kind: block
+    inside:
+      kind: if_expression
+      not:
+        has:
+          stopBy: neighbor
+          kind: let_condition
+rule:
+  kind: macro_invocation
+  has:
+    field: macro
+    regex: "^(?:::)?(?:(?:color_eyre::)?eyre::)?bail$"
+  inside:
+    any:
+      - matches: plain-if-guard
+      - kind: expression_statement
+        inside:
+          matches: plain-if-guard

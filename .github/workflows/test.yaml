@@ -7,6 +7,10 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   MISE_GITHUB_TOKEN: ${{ github.token }}
   MISE_AUTO_INSTALL: "0"
@@ -25,8 +29,16 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+      # Temporary files go on D:, the runner's work disk, instead of C:'s user temp directory.
+      - name: Put temporary files on the D drive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - uses: jdx/mise-action@v5
         with:
+          auto_update: true
           install: false
           cache: true
           env: false

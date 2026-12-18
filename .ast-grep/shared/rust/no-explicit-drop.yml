@@ -1,0 +1,25 @@
+id: no-explicit-drop
+language: Rust
+severity: hint
+message: "Prefer a lexical scope when it can express the same drop timing."
+note: |
+  Put a named value and the operations that need it in a scoped block so its lifetime is visible
+  from the code structure. Dropping a temporary expression, such as `drop(frame.take())`, already
+  makes the operation and its statement-local lifetime explicit, so this rule does not report it.
+  Explicit drops of named values used as operations, such as closing a channel or releasing a
+  scarce permit before an await, may remain with a rationale above a narrowly scoped
+  `// ast-grep-ignore: no-explicit-drop` directive immediately preceding the call.
+rule:
+  any:
+    - pattern:
+        context: fn f() { drop($EXPR); }
+        selector: call_expression
+    - pattern:
+        context: fn f() { std::mem::drop($EXPR); }
+        selector: call_expression
+    - pattern:
+        context: fn f() { core::mem::drop($EXPR); }
+        selector: call_expression
+constraints:
+  EXPR:
+    regex: "^(?:r#)?[A-Za-z_][A-Za-z0-9_]*$"

@@ -57,6 +57,7 @@ jobs:
           git update-index --skip-worktree -- "${allowed_dirty_files[@]}"
       - uses: jdx/mise-action@v5
         with:
+          auto_update: true
           install: false
           cache: true
           env: false

@@ -1,0 +1,12 @@
+id: prefer-is-empty-matcher
+language: Rust
+severity: warning
+message: "Assert emptiness with the is_empty() matcher instead of a boolean."
+note:
+  'A boolean assertion only prints true or false. Prefer assert_that!(value, is_empty()) or
+  assert_that!(value, not(is_empty())) so a failure shows what the collection actually held. The
+  matcher needs a collection, so compare a String with assert_that!(text.as_str(), eq("")), and
+  assert on the field a domain type''s is_empty() delegates to.'
+rule:
+  pattern: assert_that!($$$ARGS)
+  regex: "(?s)^assert_that!\\(\\s*!?.*?\\.is_empty\\(\\)\\s*,\\s*(?:eq\\(\\s*(?:true|false)\\s*\\)|is_(?:true|false)\\(\\))\\s*(?:,.*)?\\)$"

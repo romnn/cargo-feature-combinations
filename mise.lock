@@ -108,6 +108,29 @@ checksum = "sha256:6920b6f493f0c13a28e32522ccb7efffcc57c8849d887366b19c599dc2238
 url = "https://github.com/est31/cargo-udeps/releases/download/v0.1.61/cargo-udeps-v0.1.61-x86_64-pc-windows-msvc.zip"
 url_api = "https://api.github.com/repos/est31/cargo-udeps/releases/assets/407804338"
 
+[[tools."github:romnn/ast-grep-rules"]]
+version = "0.1.0"
+backend = "github:romnn/ast-grep-rules"
+specifiers = ["latest"]
+
+[tools."github:romnn/ast-grep-rules"."platforms.linux-x64"]
+checksum = "sha256:501fcc25c94d8684e4974759f143966dcc1ea2f697b622c4b20785f70be12e32"
+url = "https://github.com/romnn/ast-grep-rules/releases/download/v0.1.0/ast-grep-rules.tar.gz"
+url_api = "https://api.github.com/repos/romnn/ast-grep-rules/releases/assets/892838707"
+provenance = "github-attestations"
+
+[tools."github:romnn/ast-grep-rules"."platforms.macos-arm64"]
+checksum = "sha256:501fcc25c94d8684e4974759f143966dcc1ea2f697b622c4b20785f70be12e32"
+url = "https://github.com/romnn/ast-grep-rules/releases/download/v0.1.0/ast-grep-rules.tar.gz"
+url_api = "https://api.github.com/repos/romnn/ast-grep-rules/releases/assets/892838707"
+provenance = "github-attestations"
+
+[tools."github:romnn/ast-grep-rules"."platforms.windows-x64"]
+checksum = "sha256:501fcc25c94d8684e4974759f143966dcc1ea2f697b622c4b20785f70be12e32"
+url = "https://github.com/romnn/ast-grep-rules/releases/download/v0.1.0/ast-grep-rules.tar.gz"
+url_api = "https://api.github.com/repos/romnn/ast-grep-rules/releases/assets/892838707"
+provenance = "github-attestations"
+
 [[tools."github:romnn/bumpversion"]]
 version = "0.0.14"
 backend = "github:romnn/bumpversion"

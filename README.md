@@ -12,12 +12,12 @@
     <a href="https://github.com/romnn/cargo-feature-combinations/actions/workflows/build.yaml"
         ><img
             alt="build status"
-            src="https://img.shields.io/github/actions/workflow/status/romnn/cargo-feature-combinations/build.yaml?label=build"
+            src="https://img.shields.io/github/actions/workflow/status/romnn/cargo-feature-combinations/build.yaml?branch=main&label=build"
     /></a>
     <a href="https://github.com/romnn/cargo-feature-combinations/actions/workflows/test.yaml"
         ><img
             alt="test status"
-            src="https://img.shields.io/github/actions/workflow/status/romnn/cargo-feature-combinations/test.yaml?label=test"
+            src="https://img.shields.io/github/actions/workflow/status/romnn/cargo-feature-combinations/test.yaml?branch=main&label=test"
     /></a>
     <a href="https://deps.rs/repo/github/romnn/cargo-feature-combinations"
         ><img
