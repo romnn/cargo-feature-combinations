@@ -24,6 +24,13 @@ hugo = "latest"
 "github:est31/cargo-udeps" = "latest"
 "aqua:nextest-rs/nextest/cargo-nextest" = "latest"
 
+[tools."github:romnn/ast-grep-rules"]
+version = "latest"
+minimum_release_age = "0"
+# Copies the named packs into .ast-grep/shared on every `mise install` and `mise upgrade`.
+postinstall.when = "always"
+postinstall.run = 'sh "$MISE_TOOL_INSTALL_PATH/install" rust'
+
 [settings]
 lockfile = true
 lockfile_platforms = ["linux-x64", "macos-arm64", "windows-x64"]

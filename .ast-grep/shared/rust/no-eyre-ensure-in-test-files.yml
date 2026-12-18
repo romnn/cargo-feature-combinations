@@ -1,0 +1,37 @@
+id: no-eyre-ensure-in-test-files
+language: Rust
+severity: error
+message: "Assert with googletest matchers in tests, not `eyre::ensure!`."
+note: |
+  A failed `eyre::ensure!` returns an error carrying only its message, not the values it
+  compared, so the test reports the message without showing what it actually saw. Use
+  `assert_that!` with a structural matcher instead.
+  This applies to test code only. Library, service and CLI code may use `ensure!` freely, which
+  is why `clippy.toml` carries no matching `disallowed-macros` entry: clippy can deny a macro
+  globally or allow it in tests, but cannot deny it in tests alone.
+  Where `ensure!` really is the clearest form in a test, suppress at the call site with
+  `// ast-grep-ignore: no-eyre-ensure-in-test-files` on the line immediately above it, keeping
+  the explanation above that directive.
+  This rule selects test code by path.
+  Name a new test module beside its code `integration_tests.rs`, `tests.rs`, `test_support.rs`,
+  `*_tests.rs` or `*_fixtures.rs` so it is covered; `no-eyre-ensure-in-test-modules` catches the
+  `#[cfg(test)] mod tests { .. }` form regardless of file name.
+files:
+  # Test directories: `tests/` integration targets and `src/tests/`.
+  - "tests/**"
+  - "**/tests/**"
+  - "**/tests.rs"
+  # Test modules that live beside the code they cover.
+  - "**/integration_tests.rs"
+  - "**/integration_tests/**"
+  - "**/test_support.rs"
+  - "**/test_support/**"
+  - "**/test_fixtures.rs"
+  - "**/*_tests.rs"
+  - "**/*_fixtures.rs"
+  - "**/*_test_env.rs"
+rule:
+  kind: macro_invocation
+  has:
+    field: macro
+    regex: "^(?:::)?(?:(?:color_eyre::)?eyre::)?ensure$"

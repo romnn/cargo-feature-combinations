@@ -1,0 +1,20 @@
+id: prefer-cfg-select
+language: Rust
+severity: error
+message:
+  "Select build-specific code once with `cfg_select!`, not a `#[cfg(P)]` / `#[cfg(not(P))]` pair."
+note:
+  "A pair of gates repeats its predicate and the negation, which drift apart, and makes every reader
+  evaluate both. std's `cfg_select!` states the selection once, the first matching arm winning and
+  `_` the fallback. A function that differs per build stays one function with the build-specific
+  part selected inside its body; items such as a type alias are selected together; platform code
+  moves into per-target files chosen by one `cfg_select!`."
+rule:
+  pattern: "#[cfg(not($$$PREDICATE))]"
+  any:
+    - follows:
+        stopBy: end
+        pattern: "#[cfg($$$PREDICATE)]"
+    - precedes:
+        stopBy: end
+        pattern: "#[cfg($$$PREDICATE)]"

@@ -1,0 +1,114 @@
+id: error-message-lowercase
+language: Rust
+severity: error
+message: "Start error messages with a lowercase letter, like std's."
+note: |
+  Error messages are lowercase and carry no trailing period, so they read correctly when a caller
+  renders them mid-sentence or chains its own context in front of them: write
+  `wrap_err("read config file failed")`, not `wrap_err("ReadConfigFile failed")`.
+  The rule flags a literal whose first character is an uppercase letter followed by a lowercase
+  one, in `.wrap_err(..)`, `.wrap_err_with(|| ..)`, `.context(..)`, `.with_context(|| ..)`,
+  and `.ok_or_eyre(..)` (a literal or a `format!` literal), in `bail!`,
+  `ensure!`, `eyre!` and `anyhow!` (the message argument only, so a string that fills a
+  placeholder is not flagged), in `Status::<code>(..)`, and in `#[error("..")]`. Messages that
+  begin with an all-caps acronym (`HTTP request failed`), a placeholder (`{name} failed`), a digit
+  or punctuation are not flagged.
+  Proper nouns at the start of a message (`Postgres is not available`) are flagged too, because
+  rewording so the noun is not first (`database postgres is not available`) is cheap and a fixed
+  list of exceptions would go stale. Where the capital is really required, suppress at the call
+  site with `// ast-grep-ignore: error-message-lowercase` on the line immediately above it.
+  Translated copy shown to end users is out of scope; it does not pass through these call forms.
+utils:
+  # A call whose string argument becomes an error message.
+  error-call:
+    kind: call_expression
+    has:
+      field: function
+      any:
+        - kind: field_expression
+          regex: '\.\s*(?:wrap_err|context|ok_or_eyre)$'
+        - kind: scoped_identifier
+          regex: "(?:^|::)Status::[a-z_]+$"
+        - kind: field_expression
+          regex: '\.\s*(?:wrap_err_with|with_context)$'
+  # The argument of an error call, directly or as the body of its closure.
+  error-argument:
+    inside:
+      any:
+        - kind: arguments
+          inside:
+            matches: error-call
+        - kind: closure_expression
+          inside:
+            kind: arguments
+            inside:
+              matches: error-call
+rule:
+  all:
+    - any:
+        - kind: string_literal
+        - kind: raw_string_literal
+    - regex: '^r?#*"[A-Z][a-z]'
+    - any:
+        # `.wrap_err("..")`, `Status::internal("..")`
+        - inside:
+            kind: arguments
+            inside:
+              matches: error-call
+        # `.wrap_err_with(|| "..")`
+        - inside:
+            kind: closure_expression
+            inside:
+              kind: arguments
+              inside:
+                matches: error-call
+        # `.wrap_err(format!(".."))`, `.wrap_err_with(|| format!(".."))`
+        - follows:
+            regex: '^\($'
+          inside:
+            kind: token_tree
+            inside:
+              kind: macro_invocation
+              has:
+                field: macro
+                regex: "^(?:std::)?format$"
+              matches: error-argument
+        # `bail!("..")`, `eyre!("..")`, `anyhow!("..")`: the first argument is the message, and
+        # later string arguments only fill its placeholders.
+        - follows:
+            regex: '^\($'
+          inside:
+            kind: token_tree
+            inside:
+              kind: macro_invocation
+              has:
+                field: macro
+                regex: "^(?:(?:color_eyre::)?eyre::|anyhow::)?(?:bail|eyre|anyhow)$"
+        # `ensure!(cond, "..")`: the message is the second argument, so a string inside the
+        # condition or after the second comma is not one.
+        - follows:
+            regex: "^,$"
+          not:
+            follows:
+              regex: "^,$"
+              stopBy: end
+              follows:
+                regex: "^,$"
+                stopBy: end
+          inside:
+            kind: token_tree
+            inside:
+              kind: macro_invocation
+              has:
+                field: macro
+                regex: "^(?:(?:color_eyre::)?eyre::|anyhow::)?ensure$"
+        # `#[error("..")]`
+        - follows:
+            regex: '^\($'
+          inside:
+            kind: token_tree
+            inside:
+              kind: attribute
+              has:
+                kind: identifier
+                regex: "^error$"

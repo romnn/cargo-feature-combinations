@@ -1,0 +1,36 @@
+id: no-suffixed-test-modules
+language: Rust
+severity: error
+message: "Name a test module `tests` or `integration_tests`, not `<topic>_tests`."
+note: |
+  nextest test groups and filters select tests by module path, such as `integration_tests::` for
+  tests that need external services, so a custom name hides what kind of test a module holds.
+  A module holds at most one `#[cfg(test)] mod tests` and one `#[cfg(test)] mod integration_tests`.
+
+  Choose the fix by the shape of the code:
+  - The file's only unit-test module: rename it to `tests` and keep it last in the file.
+  - A topic beside an existing `tests`: nest it there as `mod <topic> { .. }`, without the suffix.
+  - Several topics and no `tests` yet: one `#[cfg(test)] mod tests { mod <topic> { .. } .. }`.
+  - Tests that outgrow their file: `#[cfg(test)] mod tests;` with `<module>/tests/mod.rs` declaring
+    one `<topic>.rs` per topic.
+    A module with child files uses the `mod.rs` layout, so `foo.rs` becomes `foo/mod.rs` first.
+  - Tests that start a container: the same shapes under `integration_tests`, beside `tests` rather
+    than nested in it.
+  - A fixture that other modules' tests call: the crate's `#[cfg(test)] mod test_support`, never
+    another module's test module.
+  - A module named like a test but holding production code: suppress at its declaration with
+    `// ast-grep-ignore: no-suffixed-test-modules`, keeping the reason on the line above.
+
+  Moving a module changes its depth, so every `super::` path that leaves the moved code gains or
+  loses a level; `pub(super)` visibility keeps its meaning only when the depth stays put.
+  A topic name must not hide an item the tests reach through `use super::*`; pick a more specific
+  name when it would.
+  Search string literals for the old module path as well: a test that re-runs itself with
+  `--exact` names its own path, and should derive it from `module_path!()`.
+rule:
+  kind: mod_item
+  has:
+    field: name
+    regex: "_tests?$"
+    not:
+      regex: "^integration_tests$"

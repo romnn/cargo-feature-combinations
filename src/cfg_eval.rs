@@ -128,7 +128,7 @@ impl RustcCfgEvaluator {
         for pred in expr.predicates() {
             match pred {
                 Predicate::Feature(_) => eyre::bail!(
-                    "cfg expressions using `feature = \"...\"` are not supported in cargo-feature-combinations target overrides"
+                    r#"cfg expressions using `feature = "..."` are not supported in cargo-feature-combinations target overrides"#
                 ),
                 // Bare identifiers reach `Flag` only when cfg-expr has no typed
                 // predicate for them (`unix`, `windows`, `test`,
@@ -255,14 +255,14 @@ mod test {
         let arch = stdout
             .lines()
             .find_map(|l| {
-                l.strip_prefix("target_arch=\"")
-                    .and_then(|r| r.strip_suffix("\""))
+                l.strip_prefix(r#"target_arch=""#)
+                    .and_then(|r| r.strip_suffix(r#"""#))
             })
             .ok_or_else(|| {
                 eyre::eyre!("expected rustc --print cfg output to contain target_arch")
             })?;
 
-        let expr = format!("cfg(target_arch = \"{arch}\")");
+        let expr = format!(r#"cfg(target_arch = "{arch}")"#);
         assert!(eval.matches(&expr, &host)?);
         Ok(())
     }

@@ -346,7 +346,7 @@ fn target_override_changes_feature_rows_per_target() -> eyre::Result<()> {
     "#})?;
     let meta = metadata(&temp)?;
     let env = HostEnv("host-triple");
-    let mut eval = PairEval::matching("t-linux", "cfg(target_os = \"linux\")");
+    let mut eval = PairEval::matching("t-linux", r#"cfg(target_os = "linux")"#);
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
     let linux_has_a = rows.iter().any(|r| {
@@ -515,7 +515,7 @@ fn workspace_target_override_excludes_package_for_matching_target() -> eyre::Res
 
     let meta = metadata(&temp)?;
     let env = HostEnv("host-triple");
-    let mut eval = PairEval::matching("t-wasm", "cfg(target_arch = \"wasm32\")");
+    let mut eval = PairEval::matching("t-wasm", r#"cfg(target_arch = "wasm32")"#);
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
     let set = row_set(&rows);

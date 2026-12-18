@@ -465,7 +465,7 @@ mod test {
     #[test_util::test]
     fn error_regex_with_target_kind_bin() {
         let stderr =
-            "error: could not compile `my-crate` (bin \"my-crate\") due to 3 previous errors";
+            r#"error: could not compile `my-crate` (bin "my-crate") due to 3 previous errors"#;
         let errors: Vec<_> = error_counts(stderr).collect();
         sim_assert_eq!(&errors, &vec![3]);
     }

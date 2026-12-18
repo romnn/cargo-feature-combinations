@@ -1,0 +1,38 @@
+id: prefer-inspect-err
+language: Rust
+severity: warning
+message:
+  "Use .inspect_err() for tracing — move the log into .inspect_err() and keep .map_err() or
+  .ok_or_else() for the error construction only."
+note:
+  "Split .map_err(|err| { tracing::level!(...); expr }) into .inspect_err(|err|
+  tracing::level!(...)).map_err(|_| expr), and .ok_or_else(|| { tracing::level!(...); expr }) into
+  .ok_or_else(|| expr).inspect_err(|_| tracing::level!(...))."
+# The closure is matched by structure rather than by a statement pattern, so any parameter
+# pattern (including `_`) and comments between the statements still match.
+# A closure that binds a value with `let` is left alone, because its log and its error usually
+# share that value and splitting them would compute it twice.
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: field_expression
+        has:
+          field: field
+          regex: ^(map_err|ok_or_else)$
+    - has:
+        field: arguments
+        has:
+          kind: closure_expression
+          has:
+            field: body
+            kind: block
+            not:
+              has:
+                kind: let_declaration
+            has:
+              kind: expression_statement
+              has:
+                kind: macro_invocation
+                regex: ^tracing::(error|warn|info|debug|trace)!

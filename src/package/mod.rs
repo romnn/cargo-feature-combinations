@@ -321,7 +321,7 @@ pub(crate) mod test {
             "cargo-fc",
             &serde_json::json!({
                 "target": {
-                    "cfg(target_os = \"none\")": {
+                    r#"cfg(target_os = "none")"#: {
                         "mutually_exclusive_features": [["foo", "ghost"]],
                     },
                 },

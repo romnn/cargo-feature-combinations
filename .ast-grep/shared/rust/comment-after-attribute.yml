@@ -1,0 +1,13 @@
+id: comment-after-attribute
+language: Rust
+severity: warning
+message: 'Use `reason = "..."` inside the attribute instead of a trailing comment.'
+note:
+  'Instead of `#[allow(clippy::foo)] // explanation`, use `#[allow(clippy::foo, reason =
+  "explanation")]`. The `reason` parameter is the idiomatic way to document why a lint is
+  suppressed. If the comment is unrelated to the attribute, move it above.'
+rule:
+  kind: line_comment
+  regex: "^//[^/!]"
+  follows:
+    kind: attribute_item

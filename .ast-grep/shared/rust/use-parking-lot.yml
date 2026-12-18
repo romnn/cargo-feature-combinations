@@ -1,0 +1,18 @@
+id: use-parking-lot
+language: Rust
+severity: warning
+message: "Fallible std lock — use parking_lot::Mutex / parking_lot::RwLock instead."
+note:
+  "parking_lot locks are non-fallible (no poisoning), eliminating unwrap/expect/unwrap_or_else
+  boilerplate."
+rule:
+  any:
+    - pattern: $LOCK.lock().unwrap()
+    - pattern: $LOCK.lock().expect($MSG)
+    - pattern: $LOCK.lock().unwrap_or_else($HANDLER)
+    - pattern: $LOCK.read().unwrap()
+    - pattern: $LOCK.read().expect($MSG)
+    - pattern: $LOCK.read().unwrap_or_else($HANDLER)
+    - pattern: $LOCK.write().unwrap()
+    - pattern: $LOCK.write().expect($MSG)
+    - pattern: $LOCK.write().unwrap_or_else($HANDLER)

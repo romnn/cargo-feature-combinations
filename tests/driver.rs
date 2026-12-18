@@ -99,7 +99,7 @@ fn target_scoped_driver_resolves_only_for_its_target() -> eyre::Result<()> {
     "#})?;
     let meta = metadata(&temp)?;
     let env = HostEnv("host-triple");
-    let mut eval = PairEval::matching("t-wasm", "cfg(target_arch = \"wasm32\")");
+    let mut eval = PairEval::matching("t-wasm", r#"cfg(target_arch = "wasm32")"#);
 
     let drivers = drivers_by_target(&meta, Some("build"), &env, &mut eval)?;
     assert_eq!(

@@ -471,8 +471,12 @@ mod test {
 
         let mut dedupe = Dedupe::new(&mut shown, true);
         let mut buffer = Vec::new();
+        let input = formatdoc! {"
+            {unused}
+            {shadowed}
+            {unused}"};
         let counts = process_lines(
-            std::io::BufReader::new(format!("{unused}\n{shadowed}\n{unused}").as_bytes()),
+            std::io::BufReader::new(input.as_bytes()),
             &mut buffer,
             Some(&mut dedupe),
         );
@@ -495,11 +499,11 @@ mod test {
     #[test_util::test]
     fn one_invocation_folds_a_warning_across_both_streams() {
         let mut shown = HashSet::new();
-        let mut dedupe = Dedupe::new(&mut shown, false);
-
-        sim_assert_eq!(dedupe.check("warning: x\n"), Verdict::Show);
-        sim_assert_eq!(dedupe.check("warning: x\n"), Verdict::Fold);
-        drop(dedupe);
+        {
+            let mut dedupe = Dedupe::new(&mut shown, false);
+            sim_assert_eq!(dedupe.check("warning: x\n"), Verdict::Show);
+            sim_assert_eq!(dedupe.check("warning: x\n"), Verdict::Fold);
+        }
 
         // A later invocation suppresses it, as it was shown live.
         let mut later = Dedupe::new(&mut shown, true);
@@ -926,8 +930,10 @@ mod test {
 
     #[test_util::test]
     fn cargo_stderr_strips_colors_only_for_matching() {
-        let stderr = "\x1b[1m\x1b[33mwarning\x1b[0m: unused manifest key: package.foo\n\
-                      \x1b[1m\x1b[33mwarning\x1b[0m: `a` (manifest) generated 1 warning\n";
+        let stderr = indoc! {"
+            \x1b[1m\x1b[33mwarning\x1b[0m: unused manifest key: package.foo
+            \x1b[1m\x1b[33mwarning\x1b[0m: `a` (manifest) generated 1 warning
+        "};
 
         let (warnings, blocks) = blocks(stderr);
 

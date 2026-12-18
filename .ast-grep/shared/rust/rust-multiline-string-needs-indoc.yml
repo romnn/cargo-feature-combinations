@@ -1,0 +1,53 @@
+id: rust-multiline-string-needs-indoc
+language: Rust
+severity: warning
+message: 'Multi-line string literal — use indoc! {"..."}, or formatdoc! when it interpolates.'
+note: |
+  A literal that fakes its line breaks with \n hides its own shape, so a reviewer has to decode
+  the escapes to see the text. A literal that breaks across source lines shows its shape but
+  carries the source indentation into its value. indoc! keeps the lines on the page and strips
+  the leading indentation.
+  A single trailing \n and runs of bare \n are separators rather than documents, so they are
+  allowed. A literal with real line breaks is left alone inside a macro's arguments, an attribute
+  or a pattern, where a macro such as a SQL query macro may accept only a plain literal.
+rule:
+  any:
+    # Two runs of real content separated by a \n escape, which is what "multi-line" means here.
+    - all:
+        - kind: string_literal
+        # `(?:[^"\\]|\\[^n])*` is the load-bearing part: it spans ordinary characters and every
+        # escape except \n, so a segment can never swallow the separator the way `.*` would.
+        # Leading and trailing separators are absorbed by `(?:\\n|\s)*`, so a literal that only
+        # opens or closes with a break stays single-line, and a whitespace-only literal never
+        # reaches a content character at all.
+        - regex: '^"(?:\\n|\s)*(?:[^"\\]|\\[^n])*[^"\s\\](?:[^"\\]|\\[^n])*\\n(?:\\n|\s)*(?:[^"\\]|\\[^n])*[^"\s\\]'
+        # Significant whitespace before an escaped newline would become invisible source-line
+        # whitespace in an `indoc!` body and is likely to be stripped by an editor.
+        - not:
+            regex: '[\t ]+\\n'
+    # A literal, cooked or raw, that breaks across source lines. A continuation (`\` before the
+    # newline) is an escape rather than string content, so it does not count.
+    - all:
+        - any:
+            - kind: string_literal
+            - kind: raw_string_literal
+        - has:
+            all:
+              - kind: string_content
+              - regex: '\r?\n'
+        - not:
+            inside:
+              kind: token_tree
+              stopBy: end
+        - not:
+            inside:
+              kind: attribute_item
+              stopBy: end
+        - not:
+            inside:
+              kind: match_pattern
+              stopBy: end
+        - not:
+            inside:
+              kind: let_condition
+              field: pattern

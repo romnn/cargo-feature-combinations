@@ -1,0 +1,14 @@
+id: no-diesel-sql-query
+language: Rust
+severity: warning
+message: "Avoid raw SQL via diesel::sql_query — prefer typed Diesel."
+note: |
+  diesel::sql_query bypasses Diesel's type-checked query builder and ties the code to a specific
+  SQL dialect. Prefer typed Diesel against `schema::*` tables. If raw SQL is unavoidable (e.g.
+  SET LOCAL, advisory locks, calls to SQL functions Diesel can't model), suppress at the call
+  site with `// ast-grep-ignore: no-diesel-sql-query` on the line *immediately* above the call
+  (any explanation comment must sit above the ignore directive, not between it and the call).
+rule:
+  any:
+    - pattern: diesel::sql_query($$$ARGS)
+    - pattern: diesel::dsl::sql_query($$$ARGS)

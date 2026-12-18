@@ -1,0 +1,12 @@
+id: prefer-structural-googletest-assertions
+language: Rust
+severity: warning
+message:
+  "Assert on the collection with googletest matchers instead of an iter().any()/all() boolean."
+note:
+  "Boolean assertions only print true/false. Prefer contains(matches_pattern!(...)),
+  not(contains(...)), each(...), elements_are![...], or unordered_elements_are![...] so failures
+  show the collection."
+rule:
+  pattern: assert_that!($$$ARGS)
+  regex: "(?s)^assert_that!\\(\\s*[^,]*\\.iter\\(\\)\\.(?:any|all)\\s*\\(.*\\)\\s*,\\s*(?:eq\\(\\s*(?:true|false)\\s*\\)|is_(?:true|false)\\(\\))\\s*(?:,.*)?\\)$"

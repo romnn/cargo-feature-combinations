@@ -92,7 +92,7 @@ fn target_override_additive_exclude_features_affects_matrix() -> eyre::Result<()
 
     let mut eval = StubEval::default();
     eval.matches
-        .insert("cfg(target_os = \"linux\")".to_string());
+        .insert(r#"cfg(target_os = "linux")"#.to_string());
 
     let resolved = resolve_config(&base, &TargetTriple("x".to_string()), &mut eval)?;
 
@@ -137,7 +137,7 @@ fn target_override_override_array_replaces_base_value() -> eyre::Result<()> {
 
     let mut eval = StubEval::default();
     eval.matches
-        .insert("cfg(target_os = \"linux\")".to_string());
+        .insert(r#"cfg(target_os = "linux")"#.to_string());
 
     let resolved = resolve_config(&base, &TargetTriple("x".to_string()), &mut eval)?;
 

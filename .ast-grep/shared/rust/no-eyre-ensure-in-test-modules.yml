@@ -1,0 +1,40 @@
+id: no-eyre-ensure-in-test-modules
+language: Rust
+severity: error
+message: "Assert with googletest matchers in tests, not `eyre::ensure!`."
+note: |
+  A failed `eyre::ensure!` returns an error carrying only its message, not the values it
+  compared, so the test reports the message without showing what it actually saw. Use
+  `assert_that!` with a structural matcher instead.
+  This is the `#[cfg(test)]` half of the rule, covering an inline test module in any file;
+  `no-eyre-ensure-in-test-files` covers the test directories and test modules kept in their own
+  files. The surrounding library, service and CLI code may use `ensure!` freely.
+  Where `ensure!` really is the clearest form in a test, suppress at the call site with
+  `// ast-grep-ignore: no-eyre-ensure-in-test-modules` on the line immediately above it, keeping
+  the explanation above that directive.
+ignores:
+  - "tests/**"
+  - "**/tests/**"
+utils:
+  # `#[cfg(test)]` and `#[cfg(all(test, ..))]` are test-only. `#[cfg(any(.., test))]` is not:
+  # that module also compiles into a normal build, so it is left to the ordinary rules.
+  cfg-test-module:
+    all:
+      - kind: mod_item
+      - follows:
+          stopBy:
+            not:
+              any:
+                - kind: attribute_item
+                - kind: line_comment
+                - kind: block_comment
+          kind: attribute_item
+          regex: '^#\[\s*cfg\s*\(\s*(?:test\s*\)|all\s*\(\s*test\b)'
+rule:
+  kind: macro_invocation
+  has:
+    field: macro
+    regex: "^(?:::)?(?:(?:color_eyre::)?eyre::)?ensure$"
+  inside:
+    stopBy: end
+    matches: cfg-test-module

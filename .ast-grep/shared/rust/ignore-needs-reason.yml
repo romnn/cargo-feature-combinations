@@ -1,0 +1,10 @@
+id: ignore-needs-reason
+language: Rust
+severity: warning
+message: '#[ignore] should include a reason: #[ignore = "reason"]'
+note:
+  "Ignored tests without a reason accumulate and never get fixed. Add a reason so reviewers know
+  why."
+rule:
+  kind: attribute_item
+  regex: "^#\\[ignore\\]$"

@@ -83,7 +83,7 @@ impl Fixture {
     /// The policy marker and command of each recorded invocation.
     fn run(&self, env: &[(&str, &str)], args: &[&str]) -> eyre::Result<Vec<String>> {
         let output = self.output(env, args)?;
-        eyre::ensure!(
+        assert!(
             output.status.success(),
             "cargo-fc failed: {}",
             String::from_utf8_lossy(&output.stderr)

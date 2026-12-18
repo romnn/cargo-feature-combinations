@@ -1,0 +1,15 @@
+id: panic-expectation-ignore-needs-reason
+language: Rust
+severity: error
+message: "State why this item, not the panicking line, carries the expectation"
+note:
+  "Write the reason as a comment on the line directly above the `ast-grep-ignore` comment, so the
+  exception stays explained wherever the item moves."
+rule:
+  kind: line_comment
+  regex: "ast-grep-ignore:.*panic-expectation-on-the-panicking-line"
+  not:
+    follows:
+      kind: line_comment
+      not:
+        regex: "ast-grep-ignore:"

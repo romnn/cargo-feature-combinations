@@ -1,0 +1,17 @@
+id: no-thread-sleep-in-async
+language: Rust
+severity: warning
+message:
+  "std::thread::sleep blocks the current thread. Use tokio::time::sleep().await in async code."
+note: "Blocking sleep in async context prevents the runtime from making progress on other tasks."
+rule:
+  all:
+    - any:
+        - pattern: std::thread::sleep($DURATION)
+        - pattern: thread::sleep($DURATION)
+    - inside:
+        stopBy: end
+        any:
+          - kind: function_item
+            regex: "^async"
+          - kind: async_block

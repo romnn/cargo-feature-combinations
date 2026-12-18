@@ -1,0 +1,184 @@
+id: no-hand-listed-enum-variants
+language: Rust
+severity: error
+message:
+  "Hand-maintained list of enum variants — derive it with strum (`EnumIter`, `VariantArray` or
+  `EnumCount`) instead."
+note: |
+  A literal list of every variant compiles unchanged when a variant is added, so it silently
+  drifts out of date.
+  Derive it instead: `#[derive(strum::EnumIter)]` with `Enum::iter()` for iteration,
+  `#[derive(strum::VariantArray)]` with `Enum::VARIANTS` where a const slice is really needed, or
+  `#[derive(strum::EnumCount)]` with `Enum::COUNT` for the number of variants.
+  The rule cannot tell a complete list from a deliberate subset, so it reports two shapes.
+  First, a list whose name claims completeness: a `const` or `static` named `ALL`, `VARIANTS`,
+  `ALL_*` or `*_VARIANTS`, a `let` binding named `all`, `variants`, `all_*` or `*_variants`, or a
+  function with such a name that returns the list.
+  Second, an array literal of at least three unit variants of the same enum that a `for` loop or
+  an `.iter()`/`.into_iter()` chain walks, since walking a list usually means covering each case.
+  Two-element lists stay unreported because a deliberate pair is common.
+  A literal collected straight away, or built into a `want*` or `expected*` binding, is an
+  expectation rather than a walk and stays unreported too.
+  Tables of `(variant, expectation)` tuples are not variant lists and are never reported.
+  Name a deliberate subset after what it selects instead.
+  Where a hand-written list really must stay, suppress it with
+  `// ast-grep-ignore: no-hand-listed-enum-variants` on the line immediately above the item,
+  keeping the explanation above that directive.
+utils:
+  # One unit variant: `Self::Variant`, `Enum::Variant` or a longer path ending in
+  # `Enum::Variant`.
+  # The variant must be a single capital or contain a lowercase letter, which keeps associated
+  # constants such as `Self::MAX` out.
+  variant-path:
+    kind: scoped_identifier
+    regex: "^(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:Self|[A-Z][A-Za-z0-9]*)::[A-Z](?:[A-Za-z0-9]*[a-z][A-Za-z0-9]*)?$"
+  # An array literal or `vec![...]` whose every element is a variant path.
+  variant-list:
+    any:
+      - kind: array_expression
+        has:
+          matches: variant-path
+        not:
+          has:
+            pattern: $ELEMENT
+            not:
+              any:
+                - matches: variant-path
+                - kind: line_comment
+                - kind: block_comment
+      - kind: macro_invocation
+        all:
+          - has:
+              field: macro
+              regex: "^(?:::)?(?:std::)?vec$"
+          - has:
+              kind: token_tree
+              regex: "^\\[\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:Self|[A-Z][A-Za-z0-9]*)::[A-Z](?:[A-Za-z0-9]*[a-z][A-Za-z0-9]*)?\\s*,\\s*)*(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:Self|[A-Z][A-Za-z0-9]*)::[A-Z](?:[A-Za-z0-9]*[a-z][A-Za-z0-9]*)?\\s*,?\\s*\\]$"
+  # The value of a binding, or the result of a function, whose name claims every variant.
+  completeness-claim:
+    any:
+      - inside:
+          field: value
+          any:
+            - kind: const_item
+            - kind: static_item
+          has:
+            field: name
+            regex: "^(?:ALL|VARIANTS|ALL_[A-Z0-9_]+|[A-Z0-9_]+_VARIANTS)$"
+      - inside:
+          field: value
+          kind: let_declaration
+          has:
+            field: pattern
+            kind: identifier
+            regex: "^(?:all|variants|all_[a-z0-9_]+|[a-z0-9_]+_variants)$"
+      # A block's direct expression child is its tail expression; earlier expressions are
+      # wrapped in statements.
+      - inside:
+          kind: block
+          inside:
+            field: body
+            kind: function_item
+            has:
+              field: name
+              regex: "^(?:all|variants|all_[a-z0-9_]+|[a-z0-9_]+_variants)$"
+      - inside:
+          kind: return_expression
+          inside:
+            stopBy: end
+            kind: function_item
+            has:
+              field: name
+              regex: "^(?:all|variants|all_[a-z0-9_]+|[a-z0-9_]+_variants)$"
+  claimed-complete-list:
+    matches: variant-list
+    any:
+      - matches: completeness-claim
+      # Borrowed, as in `&[Self::A, Self::B]`.
+      - inside:
+          kind: reference_expression
+          matches: completeness-claim
+      # Adapted by one method call, as in `[Self::A, Self::B].into_iter()`.
+      - inside:
+          kind: field_expression
+          field: value
+          inside:
+            kind: call_expression
+            matches: completeness-claim
+  # An array literal of at least three unit variants that all share one enum path.
+  # The first element binds `$ENUM`, which every other element's path must repeat.
+  same-enum-variant-array:
+    kind: array_expression
+    all:
+      - has:
+          nthChild: 1
+          matches: variant-path
+          has:
+            field: path
+            pattern: $ENUM
+      - has:
+          nthChild: 3
+      - not:
+          has:
+            pattern: $ELEMENT
+            not:
+              any:
+                - all:
+                    - matches: variant-path
+                    - has:
+                        field: path
+                        pattern: $ENUM
+                - kind: line_comment
+                - kind: block_comment
+  # A `.iter()` or `.into_iter()` call, unless its result is collected straight away.
+  iterator-call:
+    kind: call_expression
+    has:
+      field: function
+      kind: field_expression
+      has:
+        field: field
+        regex: "^(?:iter|into_iter)$"
+    not:
+      inside:
+        kind: field_expression
+        has:
+          field: field
+          regex: "^collect$"
+  # A list walked by a `for` loop or an iterator chain, directly or borrowed.
+  walked-list:
+    any:
+      - inside:
+          field: value
+          kind: for_expression
+      - inside:
+          field: value
+          kind: field_expression
+          inside:
+            matches: iterator-call
+      - inside:
+          kind: reference_expression
+          any:
+            - inside:
+                field: value
+                kind: for_expression
+            - inside:
+                field: value
+                kind: field_expression
+                inside:
+                  matches: iterator-call
+rule:
+  any:
+    - matches: claimed-complete-list
+    - all:
+        - matches: same-enum-variant-array
+        - matches: walked-list
+        # An expected value spelled out for an assertion is the specification, not a walk.
+        - not:
+            inside:
+              stopBy: end
+              field: value
+              kind: let_declaration
+              has:
+                field: pattern
+                regex: "^(?:want|expected)(?:_[a-z0-9_]+)?$"

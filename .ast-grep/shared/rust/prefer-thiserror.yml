@@ -1,0 +1,40 @@
+id: prefer-thiserror
+language: Rust
+severity: error
+message: "Derive error types with thiserror instead of implementing std::error::Error by hand."
+note: |
+  Write `#[derive(Debug, thiserror::Error)]` with an `#[error("..")]` message on the type or each
+  variant, in place of a hand-written `Display` impl and `impl std::error::Error for T {}`.
+  Mark a wrapped cause with `#[source]` or `#[from]` instead of writing `fn source`, and forward a
+  variant's message and source to its cause with `#[error(transparent)]`.
+  Where a hand-written impl is really required, suppress at the impl with
+  `// ast-grep-ignore: prefer-thiserror` on the line immediately above it, saying why.
+# An impl that defines any method besides the ones thiserror generates is left alone, because the
+# derive cannot express it.
+rule:
+  kind: impl_item
+  all:
+    - any:
+        - has:
+            field: trait
+            regex: "^(?:(?:std|core)::)?error::Error$"
+        # A bare `Error` trait is std's only where std's is imported, so a crate's own `Error`
+        # trait, such as a blanket error bound, is not flagged.
+        - all:
+            - has:
+                field: trait
+                regex: "^Error$"
+            - inside:
+                stopBy: end
+                has:
+                  kind: use_declaration
+                  regex: '\b(?:std|core)::(?:\{[^}]*)?\berror::(?:\{[^}]*)?\bError\b'
+    - not:
+        has:
+          field: body
+          has:
+            kind: function_item
+            has:
+              field: name
+              not:
+                regex: "^(?:source|description|cause)$"

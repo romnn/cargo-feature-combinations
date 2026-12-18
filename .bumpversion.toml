@@ -15,3 +15,8 @@ additional_files = [
 filename = "Cargo.toml"
 search = "version = \"{current_version}\""
 replace = "version = \"{new_version}\""
+
+[[tool.bumpversion.files]]
+filename = "docs/content/docs/getting-started.md"
+search = "cargo-fc v{current_version}"
+replace = "cargo-fc v{new_version}"

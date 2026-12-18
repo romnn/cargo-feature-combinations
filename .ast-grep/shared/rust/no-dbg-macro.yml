@@ -1,0 +1,33 @@
+id: no-dbg-macro
+language: Rust
+severity: error
+message: "Remove dbg!() macro — use tracing or remove before committing."
+note: "dbg!() writes to stderr and should not be left in production code."
+ignores:
+  - "tests/**"
+rule:
+  pattern: dbg!($$$ARGS)
+  not:
+    inside:
+      stopBy: end
+      any:
+        - kind: function_item
+          follows:
+            stopBy:
+              not:
+                any:
+                  - kind: attribute_item
+                  - kind: line_comment
+                  - kind: block_comment
+            kind: attribute_item
+            regex: "test"
+        - kind: mod_item
+          follows:
+            stopBy:
+              not:
+                any:
+                  - kind: attribute_item
+                  - kind: line_comment
+                  - kind: block_comment
+            kind: attribute_item
+            regex: "cfg\\(test\\)"

@@ -9,15 +9,18 @@ use crate::implication::FeatureImplications;
 use color_eyre::eyre;
 use itertools::Itertools;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::fmt;
 
 const DEFAULT_MAX_FEATURE_COMBINATIONS: u128 = 100_000;
 
 /// Errors that can occur while generating feature combinations.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum FeatureCombinationError {
     /// The package declares too many features, which would result in more
     /// combinations than this tool is willing to generate.
+    #[error(
+        "too many configurations for package `{package}`: {num_features} feature(s) would produce {} combinations (limit: {limit})",
+        .num_configurations.map_or_else(|| "an unbounded number of".to_string(), |v| v.to_string())
+    )]
     TooManyConfigurations {
         /// Package name from Cargo metadata.
         package: String,
@@ -29,28 +32,6 @@ pub enum FeatureCombinationError {
         limit: u128,
     },
 }
-
-impl fmt::Display for FeatureCombinationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TooManyConfigurations {
-                package,
-                num_features,
-                num_configurations,
-                limit,
-            } => {
-                write!(
-                    f,
-                    "too many configurations for package `{package}`: {num_features} feature(s) would produce {} combinations (limit: {limit})",
-                    num_configurations
-                        .map_or_else(|| "an unbounded number of".to_string(), |v| v.to_string()),
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for FeatureCombinationError {}
 
 /// Compute all feature combinations for `package` under the resolved config.
 ///

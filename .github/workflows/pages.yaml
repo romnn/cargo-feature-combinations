@@ -44,6 +44,7 @@ jobs:
       # The terminal sessions the pages show are committed captures, so the build needs no Rust.
       - uses: jdx/mise-action@v5
         with:
+          auto_update: true
           install: false
           cache: true
           env: false

@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 mod common;
 use common::{HostEnv, PairEval, matrix_rows_for_command, metadata, single_crate};
 
-const LINUX: &str = "cfg(target_os = \"linux\")";
+const LINUX: &str = r#"cfg(target_os = "linux")"#;
 const UNIX: &str = "cfg(unix)";
 
 /// Builds a single crate with independent features `a` to `d` and the given cargo-fc settings.
