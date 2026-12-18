@@ -11,3 +11,6 @@ fixit = "clippy --fix --allow-dirty --allow-staged --all-targets --no-deps"
 # The zig driver behind cargo-zigbuild ignores that flag, so the release build links it itself.
 [target.aarch64-pc-windows-gnullvm]
 rustflags = ["-C", "link-arg=-lunwind"]
+
+[registries.crates-io]
+min-publish-age = "2 weeks"
