@@ -103,6 +103,7 @@ toml = "1.1.2"
 termcolor = "1.4"
 strip-ansi-escapes = "0.2"
 petgraph = "0.8.3"
+thiserror = "2"
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = "0.1"
@@ -113,6 +114,7 @@ semver = "1"
 cargo_metadata = { version = "0.23", features = ["builder"] }
 assert_fs = "1"
 test-util = { path = "crates/test-util" }
+strum = { version = "0.28", features = ["derive"] }
 
 [workspace.metadata.cargo-fc]
 install_missing_targets = true

@@ -354,6 +354,8 @@ mod test {
         fn installed_targets(&self, working_dir: &Path) -> eyre::Result<BTreeSet<String>> {
             self.list_calls.borrow_mut().push(working_dir.to_path_buf());
             if self.list_error {
+                // The fake fails on request, so the tests see how a failed listing is handled.
+                // ast-grep-ignore: no-eyre-bail-assertion-in-test-modules
                 eyre::bail!("list failed");
             }
             Ok(self.installed.clone())
@@ -373,6 +375,8 @@ mod test {
                     .collect(),
             ));
             if self.fail_next_install.replace(false) {
+                // The fake fails on request, so the tests see how a failed install is handled.
+                // ast-grep-ignore: no-eyre-bail-assertion-in-test-modules
                 eyre::bail!("install failed");
             }
             Ok(())

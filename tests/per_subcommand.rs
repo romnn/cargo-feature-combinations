@@ -157,7 +157,7 @@ fn target_and_subcommand_feature_overrides_compose() -> eyre::Result<()> {
     let meta = metadata(&temp)?;
     let env = HostEnv("host-triple");
 
-    let mut eval = PairEval::matching("t-linux", "cfg(target_os = \"linux\")");
+    let mut eval = PairEval::matching("t-linux", r#"cfg(target_os = "linux")"#);
     let test_rows = matrix_rows_for_command(&meta, Some("test"), &env, &mut eval)?;
     assert!(!any_row_has_feature(&test_rows, "a"), "target excludes `a`");
     assert!(
@@ -167,7 +167,7 @@ fn target_and_subcommand_feature_overrides_compose() -> eyre::Result<()> {
     assert!(any_row_has_feature(&test_rows, "c"), "`c` is untouched");
 
     // For `build` on linux, only the target exclusion applies.
-    let mut eval = PairEval::matching("t-linux", "cfg(target_os = \"linux\")");
+    let mut eval = PairEval::matching("t-linux", r#"cfg(target_os = "linux")"#);
     let build_rows = matrix_rows_for_command(&meta, Some("build"), &env, &mut eval)?;
     assert!(!any_row_has_feature(&build_rows, "a"));
     assert!(any_row_has_feature(&build_rows, "b"));
@@ -194,12 +194,12 @@ fn target_subcommand_override_narrows_to_target_and_command() -> eyre::Result<()
     let meta = metadata(&temp)?;
     let env = HostEnv("host-triple");
 
-    let mut eval = PairEval::matching("t-linux", "cfg(target_os = \"linux\")");
+    let mut eval = PairEval::matching("t-linux", r#"cfg(target_os = "linux")"#);
     let test_rows = matrix_rows_for_command(&meta, Some("test"), &env, &mut eval)?;
     assert!(!any_row_has_feature(&test_rows, "a"));
 
     // Same target, different command: the target×subcommand section is inert.
-    let mut eval = PairEval::matching("t-linux", "cfg(target_os = \"linux\")");
+    let mut eval = PairEval::matching("t-linux", r#"cfg(target_os = "linux")"#);
     let build_rows = matrix_rows_for_command(&meta, Some("build"), &env, &mut eval)?;
     assert!(any_row_has_feature(&build_rows, "a"));
     Ok(())

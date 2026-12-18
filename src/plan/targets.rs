@@ -218,7 +218,7 @@ fn package_target_list(
 fn configured_targets_display(targets: &[TargetTriple]) -> String {
     let quoted: Vec<String> = targets
         .iter()
-        .map(|triple| format!("\"{triple}\""))
+        .map(|triple| format!(r#""{triple}""#))
         .collect();
     format!("targets = [{}]", quoted.join(", "))
 }
@@ -644,9 +644,7 @@ mod test {
 
     impl CfgEvaluator for FailOnTargetEval {
         fn matches(&mut self, _cfg_expr: &str, target: &TargetTriple) -> eyre::Result<bool> {
-            if target.0 == self.0 {
-                eyre::bail!("unexpected cfg evaluation for {}", self.0);
-            }
+            assert_ne!(target.0, self.0, "unexpected cfg evaluation");
             Ok(false)
         }
     }
@@ -658,8 +656,8 @@ mod test {
     impl CfgEvaluator for PerTargetEval {
         fn matches(&mut self, cfg_expr: &str, target: &TargetTriple) -> eyre::Result<bool> {
             Ok(match target.0.as_str() {
-                "linux" => cfg_expr == "cfg(target_os = \"linux\")",
-                "wasm" => cfg_expr == "cfg(target_arch = \"wasm32\")",
+                "linux" => cfg_expr == r#"cfg(target_os = "linux")"#,
+                "wasm" => cfg_expr == r#"cfg(target_arch = "wasm32")"#,
                 _ => false,
             })
         }
@@ -710,7 +708,7 @@ mod test {
     fn empty_selection_skips_target_resolution() -> eyre::Result<()> {
         let mut ws = workspace_targets(&["linux"]);
         ws.targets.insert(
-            "cfg(target_os = \"linux\")".to_string(),
+            r#"cfg(target_os = "linux")"#.to_string(),
             WorkspaceTargetOverride::default(),
         );
         let env = FailIfUsedEnv;
@@ -1040,7 +1038,7 @@ mod test {
         let selected = vec![selected(&pkg, &cfg)];
         let mut ws = workspace_targets(&["linux"]);
         ws.targets.insert(
-            "cfg(target_os = \"linux\")".to_string(),
+            r#"cfg(target_os = "linux")"#.to_string(),
             WorkspaceTargetOverride::default(),
         );
         let env = TestEnv::host("host");
@@ -1679,7 +1677,7 @@ mod test {
 
         let mut target = BTreeMap::new();
         target.insert(
-            "cfg(target_arch = \"wasm32\")".to_string(),
+            r#"cfg(target_arch = "wasm32")"#.to_string(),
             WorkspaceTargetOverride {
                 settings: ScopeConfig {
                     exclude_packages: Some(StringSetPatch::Patch {
@@ -1693,7 +1691,7 @@ mod test {
             },
         );
         target.insert(
-            "cfg(target_os = \"linux\")".to_string(),
+            r#"cfg(target_os = "linux")"#.to_string(),
             WorkspaceTargetOverride {
                 settings: ScopeConfig {
                     exclude_packages: Some(StringSetPatch::Patch {
@@ -1752,7 +1750,7 @@ mod test {
 
         let mut target = BTreeMap::new();
         target.insert(
-            "cfg(target_os = \"linux\")".to_string(),
+            r#"cfg(target_os = "linux")"#.to_string(),
             WorkspaceTargetOverride {
                 settings: ScopeConfig {
                     exclude_packages: Some(StringSetPatch::Override(HashSet::from([
@@ -1771,7 +1769,7 @@ mod test {
         let env = TestEnv::host("x86_64-unknown-linux-gnu");
         let mut eval = StubEval::default();
         eval.matches
-            .insert("cfg(target_os = \"linux\")".to_string());
+            .insert(r#"cfg(target_os = "linux")"#.to_string());
 
         let plans = build_target_plans(
             &selected,
@@ -1813,7 +1811,7 @@ mod test {
             },
         );
         target.insert(
-            "cfg(target_os = \"linux\")".to_string(),
+            r#"cfg(target_os = "linux")"#.to_string(),
             WorkspaceTargetOverride {
                 subcommands: BTreeMap::from([(
                     "check".to_string(),
@@ -1836,7 +1834,7 @@ mod test {
         let mut eval = StubEval::default();
         eval.matches.insert("cfg(unix)".to_string());
         eval.matches
-            .insert("cfg(target_os = \"linux\")".to_string());
+            .insert(r#"cfg(target_os = "linux")"#.to_string());
 
         let plans = build_target_plans(
             &selected,

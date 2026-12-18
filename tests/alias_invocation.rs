@@ -92,7 +92,7 @@ impl Fixture {
             .env_remove("CARGO_ALIAS_LINT")
             .envs(env.iter().copied());
         let output = command.output()?;
-        eyre::ensure!(
+        assert!(
             output.status.success(),
             "cargo-fc failed: {}",
             String::from_utf8_lossy(&output.stderr)

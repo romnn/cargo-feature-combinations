@@ -636,7 +636,7 @@ fn target_override_changes_matrix_then_pruning_applies() -> eyre::Result<()> {
 
     // On "linux": C is excluded, matrix is [], [A], [B], [A, B]
     // Pruning: [A, B] redundant with [B] (B implies A)
-    let linux = resolve_and_prune(&temp, &["cfg(target_os = \"linux\")"])?;
+    let linux = resolve_and_prune(&temp, &[r#"cfg(target_os = "linux")"#])?;
     sim_assert_eq!(linux.kept, vec![vs(&[]), vs(&["A"]), vs(&["B"])]);
     sim_assert_eq!(linux.pruned, vec![(vs(&["A", "B"]), vs(&["B"]))]);
 
@@ -679,7 +679,7 @@ fn target_override_disables_pruning_for_specific_target() -> eyre::Result<()> {
     temp.child("src/lib.rs").write_str("")?;
 
     // On macOS: pruning disabled by target override
-    let macos = execute_and_prune(&temp, &["cfg(target_os = \"macos\")"])?;
+    let macos = execute_and_prune(&temp, &[r#"cfg(target_os = "macos")"#])?;
     sim_assert_eq!(macos.kept.len(), 4); // all 2^2 combos
     sim_assert_eq!(macos.pruned.len(), 0);
 
@@ -713,7 +713,7 @@ fn target_override_include_features_interacts_with_pruning() -> eyre::Result<()>
 
     // On Linux: include_features = ["A"], so combos are [A], [A, B]
     // resolved([A]) = {A}, resolved([A, B]) = {A, B} → DIFFERENT, no pruning
-    let linux = resolve_and_prune(&temp, &["cfg(target_os = \"linux\")"])?;
+    let linux = resolve_and_prune(&temp, &[r#"cfg(target_os = "linux")"#])?;
     sim_assert_eq!(linux.kept, vec![vs(&["A"]), vs(&["A", "B"])]);
     sim_assert_eq!(linux.pruned.len(), 0);
 

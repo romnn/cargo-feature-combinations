@@ -13,12 +13,10 @@ use std::process::Command;
 
 /// What the driver prints on stdout for a JSON message format: a compiler
 /// warning and Cargo's `build-finished`.
-const JSON_STDOUT: &str = concat!(
-    r#"{"reason":"compiler-message","message":{"level":"warning","message":"unused variable: `x`","spans":[{}],"rendered":"warning: unused variable: `x`\n"}}"#,
-    "\n",
-    r#"{"reason":"build-finished","success":true}"#,
-    "\n",
-);
+const JSON_STDOUT: &str = indoc! {r#"
+    {"reason":"compiler-message","message":{"level":"warning","message":"unused variable: `x`","spans":[{}],"rendered":"warning: unused variable: `x`\n"}}
+    {"reason":"build-finished","success":true}
+"#};
 
 /// The outcome of one `cargo fc` run against the fake driver.
 #[derive(Debug)]

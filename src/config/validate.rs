@@ -59,6 +59,7 @@ const PATCH_TYPED_KEYS: &[&str] = &[
 const PATCH_OP_KEYS: &[&str] = &["override", "add", "remove"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(strum::VariantArray))]
 enum SettingKind {
     Flag,
     FeatureMatrix,
@@ -286,7 +287,7 @@ fn validate_env_patch_shape(value: &serde_json::Value, section: &str) -> eyre::R
     for (op, op_value) in map {
         if !PATCH_OP_KEYS.contains(&op.as_str()) {
             eyre::bail!(
-                "`env.{op}` is not an env operation in [{section}]; use `env.add.{op} = \"...\"`"
+                r#"`env.{op}` is not an env operation in [{section}]; use `env.add.{op} = "..."`"#
             );
         }
 
@@ -695,6 +696,7 @@ mod tests {
     use serde::Serialize;
     use serde_json::Value;
     use std::collections::{BTreeMap, BTreeSet, HashSet};
+    use strum::VariantArray as _;
 
     fn features(names: &[&str]) -> BTreeMap<String, Vec<String>> {
         names
@@ -946,19 +948,7 @@ mod tests {
 
     #[test_util::test]
     fn every_setting_kind_is_valid_somewhere() {
-        for kind in [
-            SettingKind::Flag,
-            SettingKind::FeatureMatrix,
-            SettingKind::DeprecatedFeature,
-            SettingKind::ExcludePackages,
-            SettingKind::TargetsList,
-            SettingKind::ExpandTargets,
-            SettingKind::Driver,
-            SettingKind::Env,
-            SettingKind::Inherit,
-            SettingKind::TargetTable,
-            SettingKind::SubcommandsTable,
-        ] {
+        for &kind in SettingKind::VARIANTS {
             assert!(
                 scope_ids()
                     .into_iter()
@@ -1480,7 +1470,7 @@ mod tests {
             "{message}"
         );
         assert!(
-            message.contains("`env.add.RUST_BACKTRACE = \"...\"`"),
+            message.contains(r#"`env.add.RUST_BACKTRACE = "..."`"#),
             "{message}"
         );
         Ok(())
@@ -1629,7 +1619,7 @@ mod tests {
         let err = super::validate_package_metadata(
             &serde_json::json!({
                 "target": {
-                    "cfg(target_os = \"definitely-not-this-target\")": {
+                    r#"cfg(target_os = "definitely-not-this-target")"#: {
                         "inherit": false,
                         "exclude_features": { "add": ["gpu"] },
                     },
@@ -1643,7 +1633,7 @@ mod tests {
         let message = err.to_string();
         assert!(message.contains("inherit = false"), "{message}");
         assert!(message.contains("add/remove"), "{message}");
-        assert!(message.contains("target.'cfg(target_os = \"definitely-not-this-target\")'"));
+        assert!(message.contains(r#"target.'cfg(target_os = "definitely-not-this-target")'"#));
         Ok(())
     }
 
