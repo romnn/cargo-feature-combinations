@@ -13,4 +13,4 @@ fixit = "clippy --fix --allow-dirty --allow-staged --all-targets --no-deps"
 rustflags = ["-C", "link-arg=-lunwind"]
 
 [registries.crates-io]
-min-publish-age = "2 weeks"
+min-publish-age = "1 week"
