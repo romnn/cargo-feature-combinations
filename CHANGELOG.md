@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- The setup action installs the release its `version` input names, and one
+  pinned to a release tag installs that release, instead of always the latest.
+  Its `token` input is now used for the download as well (#40).
+
 ## [0.10.0]
 
 ### Fixed

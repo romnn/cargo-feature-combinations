@@ -6,7 +6,12 @@ branding:
   color: orange
 inputs:
   version:
-    description: Version to install (defaults to the version of the action)
+    description: >-
+      Release tag to install, such as v0.10.0
+      (defaults to the tag the action is pinned to, otherwise the latest release)
+    # This must stay the input's default: inside the step below, `github.action_ref` is the ref of
+    # the action that step uses.
+    default: ${{ startsWith(github.action_ref, 'v') && github.action_ref || 'latest' }}
   token:
     description: GitHub API token
     default: ${{ github.token }}
@@ -16,7 +21,8 @@ runs:
     - name: Install cargo-feature-combinations
       uses: romnn/action-release-download@main
       with:
-        version: "latest"
+        version: ${{ inputs.version }}
+        token: ${{ inputs.token }}
         repo: romnn/cargo-feature-combinations
         expected-matching-asset-count: 2
         # prettier-ignore
