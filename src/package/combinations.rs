@@ -343,7 +343,7 @@ fn generate_base_powerset<'a>(
 ) -> eyre::Result<BTreeSet<BTreeSet<&'a String>>> {
     let max_combinations = config
         .max_combinations
-        .map_or(DEFAULT_MAX_FEATURE_COMBINATIONS, u128::from);
+        .unwrap_or(DEFAULT_MAX_FEATURE_COMBINATIONS);
     if !config.mutually_exclusive_features.is_empty() {
         return generate_mutually_exclusive_combinations(
             package,

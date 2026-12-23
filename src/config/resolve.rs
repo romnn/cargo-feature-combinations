@@ -39,7 +39,7 @@ pub struct ResolvedFeatures {
     /// Arbitrary user-defined matrix metadata.
     pub matrix: serde_json::Map<String, serde_json::Value>,
     /// Maximum generated feature combinations before failing.
-    pub max_combinations: Option<u64>,
+    pub max_combinations: Option<u128>,
 }
 
 impl ResolvedFeatures {
@@ -304,7 +304,7 @@ fn apply_single_feature_patch(out: &mut ResolvedFeatures, features: &FeatureMatr
         out.no_empty_feature_set = value;
     }
     if let Some(value) = features.max_combinations {
-        out.max_combinations = Some(value);
+        out.max_combinations = Some(value.into());
     }
 
     if let Some(patch) = &features.exclude_features {
@@ -370,8 +370,8 @@ fn apply_feature_patches<'a>(
         out.no_empty_feature_set = value;
     }
     if let Some(value) =
-        super::combine_u64("max_combinations", source_kind, &patches, |features| {
-            features.max_combinations
+        super::combine_u128("max_combinations", source_kind, &patches, |features| {
+            features.max_combinations.map(u128::from)
         })?
     {
         out.max_combinations = Some(value);

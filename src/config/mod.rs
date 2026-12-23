@@ -12,7 +12,7 @@ mod validate;
 pub use env::{EnvPatch, EnvValue, ResolvedEnv};
 pub(crate) use flags::{
     DEPRECATED_NO_PRUNE_IMPLIED, FLAG_KEYS, FlagSource, combine_bool, combine_driver,
-    combine_flag_configs, combine_u64,
+    combine_flag_configs, combine_u128,
 };
 pub use flags::{DeprecatedFlagKeys, FlagConfig, ResolvedFlags};
 pub use resolve::ResolvedFeatures;

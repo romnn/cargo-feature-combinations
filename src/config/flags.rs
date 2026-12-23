@@ -448,12 +448,12 @@ pub(crate) fn combine_bool<T>(
     combine_scalar(name, source_kind, entries, get)
 }
 
-pub(crate) fn combine_u64<T>(
+pub(crate) fn combine_u128<T>(
     name: &str,
     source_kind: &str,
     entries: &[(&str, T)],
-    get: impl Fn(&T) -> Option<u64>,
-) -> color_eyre::eyre::Result<Option<u64>> {
+    get: impl Fn(&T) -> Option<u128>,
+) -> color_eyre::eyre::Result<Option<u128>> {
     combine_scalar(name, source_kind, entries, get)
 }
 

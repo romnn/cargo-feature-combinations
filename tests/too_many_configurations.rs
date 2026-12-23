@@ -4,9 +4,10 @@ use assert_fs::prelude::*;
 use cargo_feature_combinations::{Package as _, ResolvedFeatures};
 use color_eyre::eyre::{self, OptionExt};
 use std::fmt::Write as _;
+use std::process::Command;
 
 mod common;
-use common::{metadata, single_crate};
+use common::single_crate;
 
 #[test_util::test]
 fn too_many_feature_configurations_errors_gracefully() -> eyre::Result<()> {
@@ -56,11 +57,10 @@ fn too_many_feature_configurations_errors_gracefully() -> eyre::Result<()> {
     Ok(())
 }
 
-/// `max_combinations` takes effect when it is read from a manifest.
 #[test_util::test]
-fn manifest_max_combinations_sets_the_limit() -> eyre::Result<()> {
-    // Two features produce four combinations.
-    let generate = |limit: u64| -> eyre::Result<usize> {
+fn manifest_max_combinations_limits_the_matrix() -> eyre::Result<()> {
+    // The matrix is `[]`, `[a]` and `[b]`.
+    let run = |limit: u64| -> eyre::Result<std::process::Output> {
         let temp = single_crate(&indoc::formatdoc! {r#"
             [package]
             name = "limited"
@@ -73,22 +73,20 @@ fn manifest_max_combinations_sets_the_limit() -> eyre::Result<()> {
 
             [package.metadata.cargo-fc]
             max_combinations = {limit}
+            mutually_exclusive_features = [["a", "b"]]
         "#})?;
-        let metadata = metadata(&temp)?;
-        let package = metadata
-            .packages
-            .first()
-            .ok_or_eyre("the crate has a package")?;
-        let config = package.config()?;
-        let matrix = package.feature_matrix(&ResolvedFeatures::from_config(&config))?;
-        Ok(matrix.len())
+        Ok(Command::new(env!("CARGO_BIN_EXE_cargo-fc"))
+            .args(["fc", "matrix"])
+            .current_dir(temp.path())
+            .output()?)
     };
 
-    assert_eq!(generate(4)?, 4);
+    let allowed = run(3)?;
+    assert!(allowed.status.success(), "{allowed:?}");
 
-    let err = generate(3)
-        .err()
-        .ok_or_eyre("four combinations exceed a limit of 3")?;
-    assert!(err.to_string().contains("(limit: 3)"), "{err}");
+    let exceeded = run(2)?;
+    let stderr = String::from_utf8_lossy(&exceeded.stderr);
+    assert_eq!(exceeded.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("more than 2"), "{stderr}");
     Ok(())
 }

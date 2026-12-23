@@ -23,7 +23,7 @@
   Its `token` input is now used for the download as well (#40).
 - `max_combinations` can now be set in a manifest. Every value used to fail with
   `u128 is not supported` (#48). For library users this is breaking:
-  `ResolvedFeatures::max_combinations` is now a `u64`.
+  `FeatureMatrixPatch::max_combinations` is now a `u64`.
 
 ## [0.10.0]
 
