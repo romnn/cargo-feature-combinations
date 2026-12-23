@@ -26,6 +26,9 @@ pub(crate) struct AliasExpansion {
     /// `lint = "run --package wrapper -- lint"` and false for
     /// `serve = "run --package app"` invoked as `cargo fc serve -- arg`.
     pub(crate) alias_provided_double_dash: bool,
+    /// Cargo's lockfile flags from the alias bodies, also those of an alias
+    /// left for Cargo to expand.
+    pub(crate) locking_flags: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -146,6 +149,7 @@ fn expand_aliases_with_env(
         args,
         expanded: false,
         alias_provided_double_dash: false,
+        locking_flags: Vec::new(),
     };
     let Some(first) = crate::cli::subcommand_token_index(&args) else {
         return Ok(unchanged(args));
@@ -164,6 +168,7 @@ fn expand_aliases_with_env(
     let mut rest = args.split_off(first);
     let mut chain: Vec<String> = Vec::new();
     let mut alias_provided_double_dash = false;
+    let mut locking_flags = Vec::new();
     // The state before the chain first expanded a shadowable name, restored
     // when the chain ends at a command cargo-fc has no policy for.
     let mut before_shadowing = None;
@@ -183,6 +188,12 @@ fn expand_aliases_with_env(
             before_shadowing = Some((rest.clone(), chain.len(), alias_provided_double_dash));
         }
         alias_provided_double_dash |= expanded.iter().any(|arg| arg == "--");
+        locking_flags.extend(
+            expanded
+                .iter()
+                .filter(|arg| crate::cli::is_locking_flag(arg))
+                .cloned(),
+        );
         rest.splice(..1, expanded);
         chain.push(token);
     }
@@ -207,6 +218,7 @@ fn expand_aliases_with_env(
         args,
         expanded: !chain.is_empty(),
         alias_provided_double_dash,
+        locking_flags,
     })
 }
 

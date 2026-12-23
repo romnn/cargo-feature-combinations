@@ -153,6 +153,8 @@ struct PreparedCargoCommand {
     resolved_token: Option<String>,
     cli_target: Option<String>,
     generated_arg_placement: GeneratedArgPlacement,
+    /// Cargo's lockfile flags from the bodies of the aliases the command names.
+    alias_locking_flags: Vec<String>,
 }
 
 impl PreparedCargoCommand {
@@ -251,9 +253,17 @@ fn load_metadata(options: &Options) -> eyre::Result<cargo_metadata::Metadata> {
 pub fn run(bin_name: &str) -> eyre::Result<()> {
     color_eyre::install()?;
 
-    let (options, cargo_args) = parse_arguments(bin_name)?;
+    let (mut options, cargo_args) = parse_arguments(bin_name)?;
     if print_help_or_version(bin_name, &options, &cargo_args) {
         return Ok(());
+    }
+
+    // Cargo discovers alias config from its working directory, which cargo-fc
+    // children inherit, not from the workspace root.
+    let alias_env = cli_alias_env(&options);
+    let prepared = prepare_cargo_command(cargo_args, &std::env::current_dir()?, &alias_env)?;
+    for flag in &prepared.alias_locking_flags {
+        options.record_locking_flag(flag);
     }
 
     let metadata = load_metadata(&options)?;
@@ -271,10 +281,6 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         .map(|package| package.config())
         .collect::<eyre::Result<Vec<_>>>()?;
 
-    // Cargo discovers alias config from its working directory, which cargo-fc
-    // children inherit, not from the workspace root.
-    let alias_env = cli_alias_env(&options);
-    let prepared = prepare_cargo_command(cargo_args, &std::env::current_dir()?, &alias_env)?;
     let tokens = prepared.tokens();
     let selected =
         selected_packages_for_target_planning(&packages, &configs, &options, &ws_config, tokens)?;
@@ -448,6 +454,7 @@ fn prepare_cargo_command(
         resolved_token,
         cli_target,
         generated_arg_placement,
+        alias_locking_flags: alias_expansion.locking_flags,
     })
 }
 

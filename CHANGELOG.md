@@ -34,6 +34,9 @@
   for all of them (#50).
 - `cargo fc matrix` now applies `--env`, `--unset-env` and `+toolchain` when it
   plans, so it previews the run with the same arguments (#50).
+- `--locked`, `--offline` and `--frozen` in a cargo alias, such as
+  `ck = "check --offline"`, now also apply to the `cargo metadata` call before
+  the builds (#54).
 
 ## [0.10.0]
 
