@@ -1,5 +1,6 @@
 //! One Cargo child invocation: environment, spawning, and output capture.
 
+use crate::cargo_command::{cargo_command, package_id_spec};
 use crate::cli::{CargoSubcommand, cargo_subcommand, cargo_subcommand_token};
 use crate::config::{ResolvedEnv, ResolvedFlags};
 use crate::invocation_args::PreparedInvocationArgs;
@@ -9,7 +10,6 @@ use crate::toolchain::ToolchainOverride;
 use color_eyre::eyre;
 use itertools::Itertools;
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::io::{self, IsTerminal as _, Read, Write};
 use std::path::Path;
 use std::process;
@@ -404,46 +404,21 @@ fn package_selection_args<'p>(
     args
 }
 
-/// The package's fully qualified ID spec, which unlike its bare name cannot
-/// also match a dependency of the same name.
-///
-/// Cargo before 1.77 reports IDs in a format `-p` does not accept, so those fall
-/// back to the bare name.
-fn package_id_spec(package: &cargo_metadata::Package) -> &str {
-    let id = package.id.repr.as_str();
-    if id.contains(' ') {
-        package.name.as_str()
-    } else {
-        id
-    }
-}
-
 /// Build the child process for one invocation: the program to spawn and the
 /// environment it runs with, but not yet its arguments or working directory.
-fn cargo_command(inv: &Invocation<'_>, toolchain: Option<&ToolchainOverride>) -> process::Command {
-    let cargo: std::ffi::OsString = match (inv.driver, toolchain) {
-        (Some(driver), _) => std::ffi::OsString::from(driver),
-        // `$CARGO` is the binary of whatever toolchain launched cargo-fc, so it
-        // would silently ignore the requested override.
-        (None, Some(toolchain)) => toolchain.cargo().as_os_str().to_owned(),
-        (None, None) => std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()),
-    };
-    let mut cmd = process::Command::new(&cargo);
-    inv.env.apply_to(&mut cmd);
-    if let Some(toolchain) = toolchain {
-        toolchain.apply_to(&mut cmd, inv.env);
-    }
+fn invocation_command(
+    inv: &Invocation<'_>,
+    toolchain: Option<&ToolchainOverride>,
+) -> process::Command {
+    let mut cmd = cargo_command(inv.driver, toolchain, inv.env, inv.flags);
     // Propagate the resolved driver to the child via `CARGO_DRIVER` so wrapper
     // aliases (e.g. `lint = "run --package clippy-wrapper -- lint"`) can spawn
     // the same driver for their inner Cargo invocation. Without this, the inner
     // command falls back to plain `cargo` and native-C deps fail to
     // cross-compile even though this outer invocation used `cargo-zigbuild`.
-    apply_cargo_driver(&mut cmd, &cargo, inv.env);
+    let driver = cmd.get_program().to_owned();
+    apply_cargo_driver(&mut cmd, &driver, inv.env);
     force_color(&mut cmd, inv.env);
-
-    if inv.flags.errors_only {
-        apply_errors_only_rustflags(&mut cmd, inv.env);
-    }
     cmd
 }
 
@@ -470,7 +445,7 @@ pub(super) fn run_single_combination(
         diagnostics_only = false;
         dedupe = false;
     }
-    let mut cmd = cargo_command(inv, ctx.toolchain);
+    let mut cmd = invocation_command(inv, ctx.toolchain);
 
     let features_flag = feature_selection_flag(package.name.as_str(), features);
     // The child inherits the invocation directory, as `cargo <cmd> -p <pkg>`
@@ -582,48 +557,17 @@ fn apply_cargo_driver(cmd: &mut process::Command, cargo: &std::ffi::OsStr, env: 
     }
 }
 
-fn apply_errors_only_rustflags(cmd: &mut process::Command, env: &ResolvedEnv) {
-    let (key, value) = errors_only_rustflags_env(
-        env.effective_var("CARGO_ENCODED_RUSTFLAGS"),
-        env.effective_var("RUSTFLAGS"),
-    );
-    cmd.env(key, value);
-}
-
-fn errors_only_rustflags_env(
-    encoded: Option<OsString>,
-    rustflags: Option<OsString>,
-) -> (&'static str, OsString) {
-    const ALLOW_WARNINGS: &str = "-Awarnings";
-    if let Some(mut value) = encoded {
-        if !value.is_empty() {
-            value.push("\x1f");
-        }
-        value.push(ALLOW_WARNINGS);
-        return ("CARGO_ENCODED_RUSTFLAGS", value);
-    }
-
-    let mut value = rustflags.unwrap_or_default();
-    if !value.is_empty() {
-        value.push(" ");
-    }
-    value.push(ALLOW_WARNINGS);
-    ("RUSTFLAGS", value)
-}
-
 #[cfg(test)]
 mod test {
     use super::{
-        apply_cargo_driver, apply_errors_only_rustflags, errors_only_rustflags_env,
-        feature_selection_flag, force_color_env, package_selection_args, relay_json_stdout,
-        relays_json_stdout,
+        apply_cargo_driver, feature_selection_flag, force_color_env, package_selection_args,
+        relay_json_stdout, relays_json_stdout,
     };
     use crate::config::ResolvedEnv;
     use crate::invocation_args::{GeneratedArgPlacement, PreparedInvocationArgs};
     use crate::package::test::package_with_manifest_path;
     use color_eyre::eyre;
     use similar_asserts::assert_eq as sim_assert_eq;
-    use std::ffi::OsString;
     use std::path::Path;
     use std::process::Command;
 
@@ -703,37 +647,6 @@ mod test {
         Ok(())
     }
 
-    #[test_util::test]
-    fn errors_only_appends_after_plain_rustflags() {
-        let (key, value) =
-            errors_only_rustflags_env(None, Some(OsString::from("-Dwarnings --cfg ci")));
-
-        sim_assert_eq!(key, "RUSTFLAGS");
-        sim_assert_eq!(value, OsString::from("-Dwarnings --cfg ci -Awarnings"));
-    }
-
-    #[test_util::test]
-    fn errors_only_extends_encoded_rustflags_when_present() {
-        let (key, value) = errors_only_rustflags_env(
-            Some(OsString::from("-Dwarnings\x1f--cfg=ci")),
-            Some(OsString::from("-Dwarnings")),
-        );
-
-        sim_assert_eq!(key, "CARGO_ENCODED_RUSTFLAGS");
-        sim_assert_eq!(
-            value,
-            OsString::from("-Dwarnings\x1f--cfg=ci\x1f-Awarnings")
-        );
-    }
-
-    #[test_util::test]
-    fn errors_only_handles_empty_encoded_rustflags() {
-        let (key, value) = errors_only_rustflags_env(Some(OsString::new()), None);
-
-        sim_assert_eq!(key, "CARGO_ENCODED_RUSTFLAGS");
-        sim_assert_eq!(value, OsString::from("-Awarnings"));
-    }
-
     fn resolved_env(value: serde_json::Value) -> eyre::Result<ResolvedEnv> {
         let patch: crate::config::EnvPatch = serde_json::from_value(value)?;
         let operations = crate::config::env::combine_env_patches("test", [("", &patch)])?
@@ -741,28 +654,6 @@ mod test {
         let mut resolved = ResolvedEnv::default();
         resolved.apply_patch(&operations);
         Ok(resolved)
-    }
-
-    #[test_util::test]
-    fn errors_only_composes_with_resolved_rustflags() -> eyre::Result<()> {
-        let env = resolved_env(serde_json::json!({
-            "add": { "RUSTFLAGS": "-Dwarnings --cfg ci" },
-            "remove": ["CARGO_ENCODED_RUSTFLAGS"],
-        }))?;
-        let mut command = Command::new("cargo");
-        env.apply_to(&mut command);
-
-        apply_errors_only_rustflags(&mut command, &env);
-
-        let rustflags = command
-            .get_envs()
-            .find(|(key, _)| *key == "RUSTFLAGS")
-            .and_then(|(_, value)| value);
-        sim_assert_eq!(
-            rustflags,
-            Some(std::ffi::OsStr::new("-Dwarnings --cfg ci -Awarnings"))
-        );
-        Ok(())
     }
 
     #[test_util::test]

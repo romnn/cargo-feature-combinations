@@ -61,7 +61,7 @@ cargo-fc resolves aliases as Cargo does. A user alias may shadow the short forms
 Aliases come from two places:
 
 - **`.cargo/config.toml`**, looked up from the directory cargo-fc runs in or the one `-C` names.
-- **`CARGO_ALIAS_*` variables**, including those `--env` and `--unset-env` change when commands run (`cargo fc matrix` ignores both).
+- **`CARGO_ALIAS_*` variables**, including those `--env` and `--unset-env` change.
 
 An `env` patch in the manifest cannot redirect an alias, because the patch itself depends on the command the alias selects.
 

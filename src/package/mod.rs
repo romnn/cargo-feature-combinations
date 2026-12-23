@@ -3,9 +3,11 @@
 mod combinations;
 
 pub use combinations::FeatureCombinationError;
+pub(crate) use combinations::feature_combinations;
 
 use crate::config::patch::{FeatureSetVecPatch, StringSetPatch};
 use crate::config::{Config, ResolvedFeatures, validate_package_metadata};
+use crate::implication::FeatureImplications;
 use crate::print_warning;
 use crate::{DEFAULT_METADATA_KEY, find_metadata_value, pkg_metadata_section};
 use color_eyre::eyre::{self, WrapErr};
@@ -36,6 +38,8 @@ pub trait Package {
     fn config(&self) -> eyre::Result<Config>;
     /// Compute all feature combinations for this package based on the
     /// provided [`ResolvedFeatures`].
+    ///
+    /// Feature groups leave out implications that hold only on some targets.
     ///
     /// # Errors
     ///
@@ -120,7 +124,7 @@ impl Package for cargo_metadata::Package {
         &'a self,
         config: &ResolvedFeatures,
     ) -> eyre::Result<Vec<Vec<&'a String>>> {
-        combinations::feature_combinations(self, config)
+        combinations::feature_combinations(self, &FeatureImplications::new(self), config)
     }
 
     fn feature_matrix(&self, config: &ResolvedFeatures) -> eyre::Result<Vec<String>> {

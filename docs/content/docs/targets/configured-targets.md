@@ -118,7 +118,7 @@ exclude_packages = { add = ["wasm-app"] }
 
 ## Throughput: `--aggregate-targets`
 
-`--aggregate-targets` batches a combination's compatible configured targets into a single Cargo invocation (one `--target` per target) instead of one invocation per target. It's faster on many-core machines and reports results per target group. It falls back to serial execution for `run` and pruned summaries. Different resolved [drivers]({{< ref "drivers.md" >}}) or [child environments]({{< ref "../configuration/environment.md" >}}) split into separate aggregate invocations.
+`--aggregate-targets` batches a combination's compatible configured targets into a single Cargo invocation (one `--target` per target) instead of one invocation per target. It's faster on many-core machines and reports results per target group. It falls back to serial execution for `run` and pruned summaries. Different resolved [drivers]({{< ref "drivers.md" >}}) or [child environments]({{< ref "../configuration/environment.md" >}}) split into separate aggregate invocations. A package in which a feature enables another only on some targets, through an optional dependency under `[target.'cfg(...)'.dependencies]`, runs once per target, because Cargo would enable that feature for the whole batch.
 
 Targets join a group only when they build with the same driver. In this example the host target
 builds with plain `cargo` and `wasm32-unknown-unknown` with `cargo-zigbuild`, the default drivers,

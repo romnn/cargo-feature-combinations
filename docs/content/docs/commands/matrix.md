@@ -16,7 +16,7 @@ cargo fc matrix --pretty
 `cargo fc matrix` prints and exits — it never builds anything. It therefore parses its own arguments instead of forwarding them to Cargo, and `cargo fc matrix --help` prints the options it accepts. Arguments fall into three groups:
 
 - **An argument the matrix cannot honor** (`--release`, `--all-targets`, a misspelled `--pretyy`) is an error rather than a silently ignored token.
-- **Cargo-fc flags that only shape a *run*** — `--driver`, `--env`, `--summary-only`, `--fail-fast` — stay accepted, so the same command line works against `matrix` or a real run; a note lists the ones that had no effect.
+- **Cargo-fc flags that only shape a *run*** — `--driver`, `--summary-only`, `--fail-fast` — stay accepted, so the same command line works against `matrix` or a real run; a note lists the ones that had no effect.
 - **Cargo's lockfile flags** (`--frozen`, `--locked`, `--offline`) are also accepted: they constrain the `cargo metadata` step the matrix is built from.
 
 ## Previewing one command

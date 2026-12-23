@@ -5,6 +5,7 @@
 //! set as `[B]` alone. This module detects and prunes such redundant
 //! combinations.
 
+use color_eyre::eyre;
 use petgraph::graphmap::DiGraphMap;
 use petgraph::visit::Dfs;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -39,10 +40,10 @@ pub struct PruneResult<'a> {
 /// dependency, the weak `B?/feature` never enables it, and `B/feature` for a non-optional
 /// dependency leaves a same-named feature off.
 ///
-/// A target-specific optional dependency forms no edge either.
-/// Cargo enables its feature only when the dependency is active for the target being built,
-/// while this graph serves every target, and an edge Cargo does not follow would let pruning
-/// merge combinations that build differently.
+/// A target-specific optional dependency forms no edge either, because Cargo enables its feature
+/// only where the dependency applies, and an edge Cargo does not follow would let pruning merge
+/// combinations that build differently.
+/// [`FeatureImplications::for_target`] adds the edges that hold for one target.
 fn build_implication_graph(package: &cargo_metadata::Package) -> DiGraphMap<&str, ()> {
     let features = &package.features;
     let optional_dependencies = package
@@ -84,6 +85,52 @@ fn build_implication_graph(package: &cargo_metadata::Package) -> DiGraphMap<&str
     graph
 }
 
+/// The implications that hold only where a target-specific dependency applies, as the
+/// dependencies' own features by the feature that enables them.
+///
+/// A package with a proc macro has none: the proc macro builds for the host and the rest of the
+/// package for the target, so whether an implication holds can differ within one build.
+fn target_specific_implications(package: &cargo_metadata::Package) -> BTreeMap<&str, Vec<&str>> {
+    let mut implications = BTreeMap::<&str, Vec<&str>>::new();
+    if package.targets.iter().any(|target| {
+        target
+            .crate_types
+            .contains(&cargo_metadata::CrateType::ProcMacro)
+    }) {
+        return implications;
+    }
+
+    let mut target_specific = HashSet::new();
+    let mut unconditional = HashSet::new();
+    for dependency in package.dependencies.iter().filter(|dep| dep.optional) {
+        let name = dependency.rename.as_deref().unwrap_or(&dependency.name);
+        if dependency.target.is_some() {
+            target_specific.insert(name);
+        } else {
+            unconditional.insert(name);
+        }
+    }
+
+    for (feature, values) in &package.features {
+        for value in values {
+            if let Some((dependency, _)) = value.split_once('/')
+                && target_specific.contains(dependency)
+                && !unconditional.contains(dependency)
+                && let Some((implied, _)) = package.features.get_key_value(dependency)
+                && implied != feature
+            {
+                implications.entry(feature).or_default().push(implied);
+            }
+        }
+    }
+    implications
+}
+
+/// Whether some feature of `package` enables another only on some targets.
+pub(crate) fn implications_depend_on_target(package: &cargo_metadata::Package) -> bool {
+    !target_specific_implications(package).is_empty()
+}
+
 /// Compute the resolved feature set for a single combination.
 ///
 /// The resolved set is the combination itself plus all features transitively
@@ -111,10 +158,31 @@ pub(crate) struct FeatureImplications<'a> {
 }
 
 impl<'a> FeatureImplications<'a> {
+    /// The implications that hold for every target.
     pub(crate) fn new(package: &'a cargo_metadata::Package) -> Self {
         Self {
             graph: build_implication_graph(package),
         }
+    }
+
+    /// The implications that hold for one target.
+    ///
+    /// `enabled_by` returns the package's features Cargo enables there for a single feature.
+    /// It is called only for features whose implications depend on the target.
+    pub(crate) fn for_target(
+        package: &'a cargo_metadata::Package,
+        enabled_by: impl Fn(&str) -> eyre::Result<HashSet<String>>,
+    ) -> eyre::Result<Self> {
+        let mut implications = Self::new(package);
+        for (feature, implied_features) in target_specific_implications(package) {
+            let enabled = enabled_by(feature)?;
+            for implied in implied_features {
+                if enabled.contains(implied) {
+                    implications.graph.add_edge(feature, implied, ());
+                }
+            }
+        }
+        Ok(implications)
     }
 
     /// Returns `combination` plus every feature it transitively implies.
@@ -130,6 +198,8 @@ impl<'a> FeatureImplications<'a> {
 }
 
 /// Apply pruning when the caller already resolved features and pruning flags.
+///
+/// Implications that hold only on some targets are left out.
 #[must_use]
 pub fn prune_with_resolved_features<'a>(
     combos: Vec<Vec<&'a String>>,
@@ -137,23 +207,22 @@ pub fn prune_with_resolved_features<'a>(
     config: &crate::config::ResolvedFeatures,
     no_prune: bool,
 ) -> PruneResult<'a> {
-    let active = !no_prune && config.allow_feature_sets.is_empty();
-    maybe_prune_active(combos, package, active)
+    prune_with_implications(combos, &FeatureImplications::new(package), config, no_prune)
 }
 
-fn maybe_prune_active<'a>(
+pub(crate) fn prune_with_implications<'a>(
     combos: Vec<Vec<&'a String>>,
-    package: &'a cargo_metadata::Package,
-    active: bool,
+    implications: &FeatureImplications<'a>,
+    config: &crate::config::ResolvedFeatures,
+    no_prune: bool,
 ) -> PruneResult<'a> {
-    if active {
-        prune_implied_combinations(combos, package)
-    } else {
-        PruneResult {
+    if no_prune || !config.allow_feature_sets.is_empty() {
+        return PruneResult {
             keep: combos,
             pruned: Vec::new(),
-        }
+        };
     }
+    prune_implied_combinations(combos, implications)
 }
 
 /// Partition feature combinations into kept and pruned groups.
@@ -163,16 +232,14 @@ fn maybe_prune_active<'a>(
 /// lexicographic) is kept as the representative; the rest are pruned.
 fn prune_implied_combinations<'a>(
     combos: Vec<Vec<&'a String>>,
-    package: &'a cargo_metadata::Package,
+    implications: &FeatureImplications<'a>,
 ) -> PruneResult<'a> {
-    let graph = build_implication_graph(package);
-
     // Group combos by their resolved feature set — the full set of features
     // that Cargo would enable after applying all transitive implications.
     // Combos in the same group produce identical compiled output.
     let mut groups: BTreeMap<BTreeSet<&'a str>, Vec<Vec<&'a String>>> = BTreeMap::new();
     for combo in combos {
-        let resolved = resolved_set(combo.iter().copied(), &graph);
+        let resolved = implications.closure(combo.iter().copied());
         groups.entry(resolved).or_default().push(combo);
     }
 
@@ -245,7 +312,7 @@ mod test {
         };
         let resolved = ResolvedFeatures::from_config(&config);
         let combos = pkg.feature_combinations(&resolved)?;
-        let result = prune_implied_combinations(combos, &pkg);
+        let result = prune_implied_combinations(combos, &FeatureImplications::new(&pkg));
 
         let kept: Vec<Vec<String>> = result
             .keep
@@ -409,7 +476,7 @@ mod test {
     #[test_util::test]
     fn empty_features_no_pruning() -> eyre::Result<()> {
         let package = package_with(BTreeMap::new(), &[])?;
-        let result = prune_implied_combinations(Vec::new(), &package);
+        let result = prune_implied_combinations(Vec::new(), &FeatureImplications::new(&package));
         sim_assert_eq!(result.keep.len(), 0);
         sim_assert_eq!(result.pruned.len(), 0);
         Ok(())
@@ -515,6 +582,54 @@ mod test {
             &[dependency("foo", "foo", true, Some("cfg(windows)"))?],
         )?;
         sim_assert_eq!(enabled, names(&["tls"]));
+        Ok(())
+    }
+
+    #[test_util::test]
+    fn implications_of_one_target_follow_what_cargo_enables_there() -> eyre::Result<()> {
+        let package = package_with(
+            features(&[
+                ("foo", &["dep:foo"]),
+                ("plain", &[]),
+                ("tls", &["foo/bar"]),
+                ("weak", &["foo?/bar"]),
+            ]),
+            &[dependency("foo", "foo", true, Some("cfg(windows)"))?],
+        )?;
+        let tls = "tls".to_string();
+
+        for (enabled, want) in [
+            (["tls", "foo"], vec!["foo", "tls"]),
+            (["tls", ""], vec!["tls"]),
+        ] {
+            let implications = FeatureImplications::for_target(&package, |feature| {
+                // No other feature's implications depend on the target.
+                assert_eq!(feature, "tls");
+                Ok(enabled.iter().copied().map(String::from).collect())
+            })?;
+            sim_assert_eq!(implications.closure([&tls]), want.into_iter().collect());
+        }
+        Ok(())
+    }
+
+    /// A proc-macro example builds for the host beside a library for the target.
+    #[test_util::test]
+    fn package_with_a_proc_macro_has_no_target_specific_implications() -> eyre::Result<()> {
+        let mut package = package_with(
+            features(&[("foo", &["dep:foo"]), ("tls", &["foo/bar"])]),
+            &[dependency("foo", "foo", true, Some("cfg(windows)"))?],
+        )?;
+        assert!(implications_depend_on_target(&package));
+
+        package
+            .targets
+            .push(serde_json::from_value(serde_json::json!({
+                "name": "derive",
+                "kind": ["example"],
+                "crate_types": ["proc-macro"],
+                "src_path": "examples/derive.rs",
+            }))?);
+        assert!(!implications_depend_on_target(&package));
         Ok(())
     }
 

@@ -590,6 +590,8 @@ fn execute_and_prune(temp: &TempDir, matching_cfgs: &[&str]) -> eyre::Result<Pru
         default_diagnostics_allowed: true,
         host: None,
         matrix: false,
+        locking_flags: &[],
+        toolchain: None,
     };
     let plan_set = build_execution_plans(
         &target_plans,

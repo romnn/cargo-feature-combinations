@@ -1,0 +1,151 @@
+//! Feature implications through optional dependencies that only some targets have.
+
+use assert_fs::TempDir;
+use assert_fs::prelude::*;
+use color_eyre::eyre;
+use similar_asserts::assert_eq as sim_assert_eq;
+use std::process::{Command, Output};
+
+mod common;
+use common::single_crate;
+
+const LINUX: &str = "x86_64-unknown-linux-gnu";
+const WINDOWS: &str = "x86_64-pc-windows-gnu";
+
+/// A package whose `tls` feature enables its `foo` feature only where `cfg` holds.
+fn package(cfg: &str, config: &str) -> eyre::Result<TempDir> {
+    let temp = single_crate(&indoc::formatdoc! {r#"
+        [package]
+        name = "app"
+        version = "0.1.0"
+        edition = "2021"
+
+        [features]
+        ring = []
+        tls = ["foo/bar"]
+
+        [target.'{cfg}'.dependencies]
+        foo = {{ path = "foo", optional = true }}
+
+        [package.metadata.cargo-fc]
+        {config}
+    "#})?;
+    temp.child("foo/Cargo.toml").write_str(indoc::indoc! {r#"
+        [package]
+        name = "foo"
+        version = "0.1.0"
+        edition = "2021"
+
+        [features]
+        bar = []
+    "#})?;
+    temp.child("foo/src/lib.rs").write_str("")?;
+    Ok(temp)
+}
+
+fn cargo_fc(package: &TempDir, args: &[&str]) -> eyre::Result<Output> {
+    Ok(Command::new(env!("CARGO_BIN_EXE_cargo-fc"))
+        .arg("fc")
+        .args(args)
+        .env_remove("RUSTFLAGS")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .current_dir(package.path())
+        .output()?)
+}
+
+/// The feature sets `cargo fc matrix` prints for `target`.
+fn matrix(package: &TempDir, target: &str) -> eyre::Result<Vec<String>> {
+    matrix_with(package, target, &[])
+}
+
+fn matrix_with(package: &TempDir, target: &str, args: &[&str]) -> eyre::Result<Vec<String>> {
+    let output = cargo_fc(package, &[&["matrix", "--target", target], args].concat())?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)?;
+    Ok(rows
+        .iter()
+        .filter_map(|row| row.get("features")?.as_str().map(String::from))
+        .collect())
+}
+
+#[test_util::test]
+fn pruning_follows_the_dependency_only_where_it_applies() -> eyre::Result<()> {
+    let package = package("cfg(windows)", r#"exclude_features = ["ring"]"#)?;
+
+    sim_assert_eq!(matrix(&package, WINDOWS)?, vec!["", "foo", "tls"]);
+    // Here `[tls]` leaves `foo` off, so `[foo, tls]` builds something else.
+    sim_assert_eq!(matrix(&package, LINUX)?, vec!["", "foo", "foo,tls", "tls"]);
+    Ok(())
+}
+
+#[test_util::test]
+fn exclusive_groups_count_the_implied_member_only_where_the_dependency_applies() -> eyre::Result<()>
+{
+    let package = package(
+        "cfg(windows)",
+        r#"mutually_exclusive_features = [["foo", "ring"]]"#,
+    )?;
+
+    sim_assert_eq!(matrix(&package, WINDOWS)?, vec!["", "foo", "ring", "tls"]);
+    sim_assert_eq!(
+        matrix(&package, LINUX)?,
+        vec!["", "foo", "foo,tls", "ring", "ring,tls", "tls"]
+    );
+    Ok(())
+}
+
+#[test_util::test]
+fn required_groups_count_the_implied_member_only_where_the_dependency_applies() -> eyre::Result<()>
+{
+    let package = package(
+        "cfg(windows)",
+        indoc::indoc! {r#"
+            exclude_features = ["ring"]
+            required_feature_groups = [["foo"]]
+        "#},
+    )?;
+
+    sim_assert_eq!(matrix(&package, WINDOWS)?, vec!["foo", "tls"]);
+    sim_assert_eq!(matrix(&package, LINUX)?, vec!["foo", "foo,tls"]);
+    Ok(())
+}
+
+/// The package's own environment decides whether the dependency applies, as in its builds.
+#[test_util::test]
+fn implications_respect_the_configured_rustflags() -> eyre::Result<()> {
+    let config = r#"exclude_features = ["ring"]"#;
+    let plain = package("cfg(not(custom))", config)?;
+    let custom = package(
+        "cfg(not(custom))",
+        &indoc::formatdoc! {r#"
+            {config}
+            env.add.RUSTFLAGS = "--cfg custom"
+        "#},
+    )?;
+
+    sim_assert_eq!(matrix(&plain, LINUX)?, vec!["", "foo", "tls"]);
+    sim_assert_eq!(matrix(&custom, LINUX)?, vec!["", "foo", "foo,tls", "tls"]);
+    // `--env` counts too, as it does in a run.
+    sim_assert_eq!(
+        matrix_with(&plain, LINUX, &["--env", "RUSTFLAGS=--cfg custom"])?,
+        vec!["", "foo", "foo,tls", "tls"]
+    );
+    Ok(())
+}
+
+#[test_util::test]
+fn failing_to_ask_cargo_is_an_error() -> eyre::Result<()> {
+    let package = package("cfg(windows)", "")?;
+
+    let output = cargo_fc(&package, &["matrix", "--target", "no-such-target"])?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("which features `tls` enables in package `app`"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("no-such-target"), "{stderr}");
+    Ok(())
+}
