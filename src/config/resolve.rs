@@ -304,7 +304,7 @@ fn apply_single_feature_patch(out: &mut ResolvedFeatures, features: &FeatureMatr
         out.no_empty_feature_set = value;
     }
     if let Some(value) = features.max_combinations {
-        out.max_combinations = Some(value);
+        out.max_combinations = Some(value.into());
     }
 
     if let Some(patch) = &features.exclude_features {
@@ -371,7 +371,7 @@ fn apply_feature_patches<'a>(
     }
     if let Some(value) =
         super::combine_u128("max_combinations", source_kind, &patches, |features| {
-            features.max_combinations
+            features.max_combinations.map(u128::from)
         })?
     {
         out.max_combinations = Some(value);
