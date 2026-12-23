@@ -15,18 +15,18 @@ const DEFAULT_MAX_FEATURE_COMBINATIONS: u128 = 100_000;
 /// Errors that can occur while generating feature combinations.
 #[derive(Debug, thiserror::Error)]
 pub enum FeatureCombinationError {
-    /// The package declares too many features, which would result in more
-    /// combinations than this tool is willing to generate.
+    /// The package's matrix has more combinations than this tool is willing to
+    /// generate.
     #[error(
-        "too many configurations for package `{package}`: {num_features} feature(s) would produce {} combinations (limit: {limit})",
+        "too many configurations for package `{package}`: {} combinations exceed the limit of {limit}",
         .num_configurations.map_or_else(|| format!("more than {limit}"), |v| v.to_string())
     )]
     TooManyConfigurations {
         /// Package name from Cargo metadata.
         package: String,
-        /// Number of features considered for combination generation.
+        /// Number of features the failing check considered.
         num_features: usize,
-        /// Total number of configurations implied by `num_features`, if known.
+        /// Total number of combinations, if known.
         num_configurations: Option<u128>,
         /// Maximum number of configurations allowed before failing.
         limit: u128,
@@ -38,6 +38,34 @@ pub enum FeatureCombinationError {
 /// Backs [`crate::package::Package::feature_combinations`]; see the trait
 /// method for the caller-facing contract.
 pub(super) fn feature_combinations<'a>(
+    package: &'a cargo_metadata::Package,
+    config: &ResolvedFeatures,
+) -> eyre::Result<Vec<Vec<&'a String>>> {
+    let combinations = build_matrix(package, config)?;
+
+    // The generators refuse to build an oversized powerset, but rows also come from
+    // `allow_feature_sets` and `include_feature_sets`, so the finished matrix is counted too.
+    let num_configurations = u128::try_from(combinations.len())?;
+    let limit = combination_limit(config);
+    if num_configurations > limit {
+        return Err(FeatureCombinationError::TooManyConfigurations {
+            package: package.name.to_string(),
+            num_features: combinations.iter().flatten().unique().count(),
+            num_configurations: Some(num_configurations),
+            limit,
+        }
+        .into());
+    }
+    Ok(combinations)
+}
+
+fn combination_limit(config: &ResolvedFeatures) -> u128 {
+    config
+        .max_combinations
+        .unwrap_or(DEFAULT_MAX_FEATURE_COMBINATIONS)
+}
+
+fn build_matrix<'a>(
     package: &'a cargo_metadata::Package,
     config: &ResolvedFeatures,
 ) -> eyre::Result<Vec<Vec<&'a String>>> {
@@ -341,9 +369,7 @@ fn generate_base_powerset<'a>(
     effective_exclude_features: &HashSet<String>,
     config: &ResolvedFeatures,
 ) -> eyre::Result<BTreeSet<BTreeSet<&'a String>>> {
-    let max_combinations = config
-        .max_combinations
-        .unwrap_or(DEFAULT_MAX_FEATURE_COMBINATIONS);
+    let max_combinations = combination_limit(config);
     if !config.mutually_exclusive_features.is_empty() {
         return generate_mutually_exclusive_combinations(
             package,
@@ -1298,6 +1324,48 @@ mod test {
             err.downcast_ref::<FeatureCombinationError>(),
             Some(FeatureCombinationError::TooManyConfigurations { limit: 3, .. })
         ));
+        Ok(())
+    }
+
+    /// Hand-written rows count towards the limit like generated ones.
+    #[test_util::test]
+    fn max_combinations_counts_explicit_feature_sets() -> eyre::Result<()> {
+        let package = package_with_features(&["a", "b", "c"])?;
+        let allowed = ResolvedFeatures {
+            allow_feature_sets: vec![group(&["a"]), group(&["b"]), group(&["c"])],
+            ..ResolvedFeatures::default()
+        };
+        // The generated rows `[]` and `[a]`, plus `[b, c]`.
+        let included = ResolvedFeatures {
+            only_features: group(&["a"]),
+            include_feature_sets: vec![group(&["a"]), group(&["b", "c"])],
+            ..ResolvedFeatures::default()
+        };
+
+        for config in [allowed, included] {
+            let at_limit = package.feature_combinations(&ResolvedFeatures {
+                max_combinations: Some(3),
+                ..config.clone()
+            })?;
+            assert_eq!(at_limit.len(), 3);
+
+            let err = package
+                .feature_combinations(&ResolvedFeatures {
+                    max_combinations: Some(2),
+                    ..config
+                })
+                .err()
+                .ok_or_eyre("three rows should exceed limit 2")?;
+            assert!(matches!(
+                err.downcast_ref::<FeatureCombinationError>(),
+                Some(FeatureCombinationError::TooManyConfigurations {
+                    num_features: 3,
+                    num_configurations: Some(3),
+                    limit: 2,
+                    ..
+                })
+            ));
+        }
         Ok(())
     }
 

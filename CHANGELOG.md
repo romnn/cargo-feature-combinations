@@ -24,6 +24,8 @@
 - `max_combinations` can now be set in a manifest. Every value used to fail with
   `u128 is not supported` (#48). For library users this is breaking:
   `FeatureMatrixPatch::max_combinations` is now a `u64`.
+- `max_combinations` also limits matrices built from `allow_feature_sets` and
+  `include_feature_sets`, which used to exceed it without an error (#51).
 
 ## [0.10.0]
 

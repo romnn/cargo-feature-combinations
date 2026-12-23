@@ -159,11 +159,15 @@ pub(crate) fn print_feature_combination_error(err: &FeatureCombinationError) {
             let _ = stderr.reset();
             let _ = writeln!(
                 &mut stderr,
-                "    Consider restricting the matrix using [{DEFAULT_PKG_METADATA_SECTION}].only_features",
+                "    In [{DEFAULT_PKG_METADATA_SECTION}], generate fewer combinations with only_features,",
             );
             let _ = writeln!(
                 &mut stderr,
-                "    or splitting features into isolated_feature_sets, or excluding features via exclude_features."
+                "    exclude_features or isolated_feature_sets, list fewer sets in allow_feature_sets"
+            );
+            let _ = writeln!(
+                &mut stderr,
+                "    or include_feature_sets, or raise max_combinations."
             );
         }
     }

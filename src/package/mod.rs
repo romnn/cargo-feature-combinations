@@ -39,8 +39,9 @@ pub trait Package {
     ///
     /// # Errors
     ///
-    /// Returns an error if the package declares too many features or its
-    /// mutually exclusive feature groups are invalid.
+    /// Returns an error if the matrix has more combinations than
+    /// [`ResolvedFeatures::max_combinations`] allows, or its feature groups are
+    /// invalid.
     fn feature_combinations<'a>(
         &'a self,
         config: &ResolvedFeatures,

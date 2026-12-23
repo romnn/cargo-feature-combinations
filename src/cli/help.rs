@@ -187,8 +187,8 @@ const HELP_TEXT: &str = indoc! {r#"
     # In the end, always add these exact combinations to the overall feature matrix,
     # unless one is already present there.
     #
-    # Referencing an unknown feature here is an error. Other configuration
-    # options are ignored for these sets.
+    # Referencing an unknown feature here is an error. Options that exclude or
+    # restrict features are ignored for these sets.
     include_feature_sets = [
         ["foo-a", "bar-a", "other-a"],
     ] # formerly "exact_combinations"
@@ -206,7 +206,8 @@ const HELP_TEXT: &str = indoc! {r#"
     # if it would otherwise be generated.
     no_empty_feature_set = true
 
-    # Override the default safety limit of 100000 generated feature combinations.
+    # Override the default safety limit of 100000 feature combinations. Listed
+    # feature sets count too.
     max_combinations = 250000
 
     # Automatically prune redundant feature combinations whose resolved feature
