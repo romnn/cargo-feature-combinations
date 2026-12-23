@@ -460,6 +460,8 @@ fn generate_mutually_exclusive_combinations<'a>(
     struct Row<'a> {
         features: BTreeSet<&'a String>,
         selected: BTreeMap<usize, &'a str>,
+        /// Index of the first varied feature that may extend this row.
+        next: usize,
     }
 
     let package_name = &package.name;
@@ -489,7 +491,6 @@ fn generate_mutually_exclusive_combinations<'a>(
             config.only_features.is_empty() || config.only_features.contains(*feature)
         })
         .collect::<BTreeSet<_>>();
-    let num_features = varied.len();
     let universes = if config.isolated_feature_sets.is_empty() {
         vec![varied]
     } else {
@@ -504,50 +505,60 @@ fn generate_mutually_exclusive_combinations<'a>(
             .collect()
     };
 
-    let mut combinations = BTreeSet::from([included.clone()]);
+    let mut combinations = BTreeSet::new();
     for universe in universes {
-        let mut rows = vec![Row {
+        let members = universe
+            .iter()
+            .map(|feature| {
+                selected_members(&implications.closure([*feature]), &group_of).map_err(
+                    |GroupConflict { first, second }| {
+                        eyre::eyre!(
+                            "invalid mutually_exclusive_features for package `{package_name}`: feature `{feature}` alone enables both `{first}` and `{second}` of one group, so no combination could contain it; add it to exclude_features, and to include_feature_sets if it should still be checked"
+                        )
+                    },
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        // Extending a row only with later features reaches every combination exactly once.
+        let mut pending = vec![Row {
             features: included.clone(),
             selected: selected.clone(),
+            next: 0,
         }];
-        for feature in universe {
-            let members = selected_members(&implications.closure([feature]), &group_of).map_err(
-                |GroupConflict { first, second }| {
-                    eyre::eyre!(
-                        "invalid mutually_exclusive_features for package `{package_name}`: feature `{feature}` alone enables both `{first}` and `{second}` of one group, so no combination could contain it; add it to exclude_features, and to include_feature_sets if it should still be checked"
-                    )
-                },
-            )?;
-
-            let mut extended = Vec::new();
-            for row in &rows {
+        while let Some(row) = pending.pop() {
+            for (index, (feature, members)) in
+                universe.iter().zip(&members).enumerate().skip(row.next)
+            {
                 let conflicts = members.iter().any(|(group, member)| {
                     row.selected
                         .get(group)
                         .is_some_and(|selected| selected != member)
                 });
-                if conflicts {
-                    continue;
+                if !conflicts {
+                    let mut features = row.features.clone();
+                    features.insert(*feature);
+                    let mut selected = row.selected.clone();
+                    selected.extend(members);
+                    pending.push(Row {
+                        features,
+                        selected,
+                        next: index + 1,
+                    });
                 }
-                let mut features = row.features.clone();
-                features.insert(feature);
-                let mut selected = row.selected.clone();
-                selected.extend(&members);
-
-                // Isolated sets share combinations, which count once.
-                combinations.insert(features.clone());
-                if u128::try_from(combinations.len())? > max_combinations {
-                    return Err(FeatureCombinationError::TooManyConfigurations {
-                        package: package_name.to_string(),
-                        num_features,
-                        num_configurations: None,
-                        limit: max_combinations,
-                    }
-                    .into());
-                }
-                extended.push(Row { features, selected });
             }
-            rows.extend(extended);
+
+            // Isolated sets share combinations, which count once.
+            combinations.insert(row.features);
+            if u128::try_from(combinations.len())? > max_combinations {
+                return Err(FeatureCombinationError::TooManyConfigurations {
+                    package: package_name.to_string(),
+                    num_features: universe.len(),
+                    num_configurations: None,
+                    limit: max_combinations,
+                }
+                .into());
+            }
         }
     }
     Ok(combinations)
