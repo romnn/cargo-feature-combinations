@@ -128,3 +128,16 @@ Add `--aggregate-targets` to batch each combination's targets into one Cargo inv
 
 `romnn/cargo-feature-combinations@main` downloads the latest released binary and puts `cargo fc`
 on the `PATH`.
+
+To install a fixed release instead, set `version` to its tag:
+
+```yaml
+- uses: romnn/cargo-feature-combinations@main
+  with:
+    version: v0.10.0
+```
+
+Without `version`, an action pinned to a release tag after `v0.10.0` installs that release, and one
+pinned to a commit installs the latest release. The action at `v0.10.0` and older tags ignores
+`version` and always installs the latest release, so use `@main` with `version` to install one of
+those releases.
