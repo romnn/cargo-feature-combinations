@@ -26,9 +26,9 @@
   `FeatureMatrixPatch::max_combinations` is now a `u64`.
 - `max_combinations` also limits matrices built from `allow_feature_sets` and
   `include_feature_sets`, which used to exceed it without an error (#51).
-- `max_combinations` no longer rejects matrices that fit it. Combinations shared
-  by `isolated_feature_sets`, and features pinned by `include_features`, were
-  counted more than once (#55).
+- `max_combinations` no longer counts a combination that several
+  `isolated_feature_sets` share, or one with a feature pinned by
+  `include_features`, more than once (#55).
 - Pruning, `mutually_exclusive_features` and `required_feature_groups` now
   follow a feature such as `tls = ["foo/bar"]` when `foo` is an optional
   dependency declared only for some targets. Where Cargo enables the `foo`
