@@ -305,11 +305,16 @@ fn locking_flags_from_an_alias_reach_cargo_metadata() -> eyre::Result<()> {
             [alias]
             {alias}
         "})?;
+        temp.child("cargo-home").create_dir_all()?;
 
         let output = Command::new(env!("CARGO_BIN_EXE_cargo-fc"))
             .current_dir(temp.path())
             .arg("fc")
             .args(args)
+            // Only the aliases above count, not the user's own.
+            .env("CARGO_HOME", temp.child("cargo-home").path())
+            .env_remove("CARGO_ALIAS_CK")
+            .env_remove("CARGO_ALIAS_T")
             .output()?;
 
         let stderr = String::from_utf8_lossy(&output.stderr);
