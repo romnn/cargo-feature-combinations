@@ -645,6 +645,61 @@ mod test {
         Ok(())
     }
 
+    /// One package's request shows the pruned rows of every package, also when its own matrix
+    /// collapsed and has none.
+    #[test_util::test]
+    fn show_pruned_needs_a_request_and_a_pruned_row() -> eyre::Result<()> {
+        let package = |config: &serde_json::Value| -> eyre::Result<cargo_metadata::Package> {
+            let mut package =
+                crate::package::test::package_with_metadata(&["A", "B"], "cargo-fc", config)?;
+            package.features.insert("B".to_string(), string_vec(&["A"]));
+            Ok(package)
+        };
+        let requesting = package(&serde_json::json!({
+            "show_pruned": true,
+            "maximal_features": true,
+        }))?;
+        let ordinary = package(&serde_json::json!({}))?;
+
+        for (packages, want) in [
+            (vec![&requesting, &ordinary], true),
+            (vec![&requesting], false),
+            (vec![&ordinary], false),
+        ] {
+            let configs = packages
+                .iter()
+                .map(|package| package.config())
+                .collect::<eyre::Result<Vec<_>>>()?;
+            let target_plans = TargetPlans {
+                plans: vec![TargetPlan {
+                    target: TargetTriple("test-target".to_string()),
+                    ws_matched: Vec::new(),
+                    packages: packages
+                        .into_iter()
+                        .zip(&configs)
+                        .map(|(package, config)| PlannedPackage {
+                            package,
+                            config,
+                            target: effective_target("test-target"),
+                            show_target: true,
+                        })
+                        .collect(),
+                }],
+                base_exclude: std::collections::HashSet::new(),
+                contains_configured_assignments: false,
+            };
+            let plan_set = build_execution_plans(
+                &target_plans,
+                FlagConfig::default(),
+                &test_context(&crate::config::WorkspaceConfig::default()),
+                &mut StubEval,
+            )?;
+
+            assert_eq!(plan_set.show_pruned, want);
+        }
+        Ok(())
+    }
+
     fn plan_set_with_host(host: Option<&str>) -> ExecutionPlanSet<'static> {
         ExecutionPlanSet {
             plans: Vec::new(),

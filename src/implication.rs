@@ -10,8 +10,8 @@ use petgraph::graphmap::DiGraphMap;
 use petgraph::visit::Dfs;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-/// A feature combination that was pruned because another (smaller)
-/// combination resolves to the same effective feature set.
+/// A feature combination that was pruned because a kept combination, usually a
+/// smaller one, resolves to the same effective feature set.
 #[derive(Debug, Clone)]
 pub struct PrunedCombination {
     /// The feature names in this pruned combination.

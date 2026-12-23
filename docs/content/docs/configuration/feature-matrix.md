@@ -191,7 +191,7 @@ exclude_feature_sets = [[]]
 
 ## `include_feature_sets`
 
-Always add these exact combinations to the final matrix, unless one is already present. Options that exclude or restrict features are not applied to these sets, and neither [pruning](#automatic-pruning) nor [`--maximal-features`]({{< ref "../commands/running-commands.md#running-only-maximal-feature-sets" >}}) drops them.
+Always add these exact combinations to the final matrix, unless one is already present. Options that exclude or restrict features are not applied to these sets, and neither [pruning](#automatic-pruning) nor [`--maximal-features`]({{< ref "../commands/running-commands.md#running-only-maximal-feature-sets" >}}) drops them. Two settings still win: a non-empty [`allow_feature_sets`](#allow_feature_sets) replaces the whole matrix, and [`no_empty_feature_set`](#no_empty_feature_set) removes a listed empty set.
 
 ```toml
 # The exact stack you ship — always kept in the matrix, even if other rules

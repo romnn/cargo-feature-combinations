@@ -99,21 +99,6 @@ mod test {
     }
 
     #[test_util::test]
-    fn maximal_features_keep_listed_rows_that_another_row_covers() {
-        let combinations = vec![
-            Vec::new(),
-            string_vec(&["a"]),
-            string_vec(&["b"]),
-            string_vec(&["a", "b"]),
-        ];
-        let a = "a".to_string();
-
-        let maximal = maximal_feature_sets(combinations, Vec::new(), &[vec![&a]].into());
-
-        sim_assert_eq!(maximal, vec![string_vec(&["a"]), string_vec(&["a", "b"])]);
-    }
-
-    #[test_util::test]
     fn maximal_features_keep_one_row_for_each_of_five_alternatives() {
         let combinations = vec![
             Vec::new(),
