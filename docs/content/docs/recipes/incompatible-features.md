@@ -57,13 +57,9 @@ required_feature_groups = [["native-tls", "rustls", "boring"]]
 This visits `3 × 2² = 12` combinations: each backend crossed with every subset
 of the two independent features.
 
-A feature that implies a backend, such as `default = ["rustls"]`, meets the
-required group. Mutual exclusion only looks at the features a combination
-names, though, so exclude its pairings with the other backends yourself:
-
-```toml
-exclude_feature_sets = [["default", "native-tls"], ["default", "boring"]]
-```
+Both keys also count the backends a combination implies. With
+`default = ["rustls"]`, `[default]` meets the required group, and pairing it
+with `native-tls` or `boring` is dropped as a conflict.
 
 See [`required_feature_groups`]({{< ref "../configuration/feature-matrix.md#required_feature_groups" >}}).
 

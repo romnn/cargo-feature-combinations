@@ -138,10 +138,6 @@ fn members_reached_through_implications_meet_the_group() -> eyre::Result<()> {
         [package.metadata.cargo-fc]
         required_feature_groups = [["native-tls", "rustls"]]
         mutually_exclusive_features = [["native-tls", "rustls"]]
-        exclude_feature_sets = [
-            ["default", "native-tls"],
-            ["native-tls", "rustls-webpki-roots"],
-        ]
     "#})?;
     let meta = metadata(&temp)?;
     let rows = matrix_rows_for_command(
