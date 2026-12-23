@@ -255,6 +255,9 @@ no_empty_feature_set = true
 max_combinations = 250000
 ```
 
+Sets listed in [`allow_feature_sets`](#allow_feature_sets) and
+[`include_feature_sets`](#include_feature_sets) count too.
+
 The two kinds of groups count differently:
 
 - **Mutually exclusive groups** are counted after applying their constraint. For `u` unconstrained
