@@ -66,8 +66,8 @@ include_features = ["feature-that-must-always-be-set"]
 ## `mutually_exclusive_features`
 
 Declare groups of alternatives where each generated combination may enable at
-most one member. The no-member choice is included, and features outside the
-groups keep their full powerset:
+most one member. The no-member choice is included, and features that enable no
+member keep their full powerset:
 
 ```toml
 mutually_exclusive_features = [
@@ -85,7 +85,7 @@ it. With `default = ["rustls"]`, the group `["native-tls", "rustls"]` also drops
 `[default, native-tls]`, and a feature added later that implies `rustls` is kept
 apart from `native-tls` without further configuration.
 
-A feature that enables two members by itself, such as
+A varied feature that enables two members by itself, such as
 `full = ["native-tls", "rustls"]`, could appear in no combination. That is an
 error rather than a silent loss of coverage. Add such a feature to
 [`exclude_features`](#exclude_features), and to
@@ -260,6 +260,7 @@ The two kinds of groups count differently:
 - **Mutually exclusive groups** are counted after applying their constraint. For `u` unconstrained
   features and groups of effective sizes `n₁, n₂, …`, where no feature implies a member, the global
   base count is `2ᵘ × (n₁ + 1) × (n₂ + 1) × …`. Features that imply a member lower it further.
+  Combinations that `exclude_feature_sets` drops still count.
 - **Required feature groups** are not: the limit counts combinations before
   [`required_feature_groups`](#required_feature_groups) drops any.
 

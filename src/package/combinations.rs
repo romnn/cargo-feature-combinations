@@ -8,7 +8,7 @@ use crate::config::ResolvedFeatures;
 use crate::implication::FeatureImplications;
 use color_eyre::eyre;
 use itertools::Itertools;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 const DEFAULT_MAX_FEATURE_COMBINATIONS: u128 = 100_000;
 
@@ -239,26 +239,29 @@ fn format_feature_group(group: &HashSet<String>) -> String {
 
 /// Two members of one mutually exclusive group that are enabled together.
 struct GroupConflict<'a> {
-    group: &'a HashSet<String>,
-    first: &'a String,
-    second: &'a String,
+    first: &'a str,
+    second: &'a str,
 }
 
-impl<'a> GroupConflict<'a> {
-    /// Finds a conflict among the `enabled` features, which include the implied ones.
-    fn find(enabled: &BTreeSet<&str>, groups: &'a [HashSet<String>]) -> Option<Self> {
-        groups.iter().find_map(|group| {
-            let mut members = group
-                .iter()
-                .filter(|member| enabled.contains(member.as_str()))
-                .sorted();
-            Some(Self {
-                group,
-                first: members.next()?,
-                second: members.next()?,
-            })
-        })
+/// Returns the member that `enabled` selects from each mutually exclusive group, by group index.
+///
+/// `enabled` includes the implied features, and `group_of` maps every member to its group.
+fn selected_members<'a>(
+    enabled: &BTreeSet<&'a str>,
+    group_of: &HashMap<&str, usize>,
+) -> Result<BTreeMap<usize, &'a str>, GroupConflict<'a>> {
+    let mut selected = BTreeMap::new();
+    for member in enabled.iter().copied() {
+        if let Some(group) = group_of.get(member)
+            && let Some(first) = selected.insert(*group, member)
+        {
+            return Err(GroupConflict {
+                first,
+                second: member,
+            });
+        }
     }
+    Ok(selected)
 }
 
 /// Keeps the combinations whose implied features meet every required group.
@@ -447,28 +450,35 @@ fn generate_global_base_powerset<'a>(
 /// Generates the global or isolated matrix in which no combination enables two members of a
 /// mutually exclusive group, directly or through the features it implies.
 ///
-/// Conflicting combinations are never built, so `max_combinations` counts only valid ones.
+/// Conflicting combinations are never built, so `max_combinations` counts only the others.
 fn generate_mutually_exclusive_combinations<'a>(
     package: &'a cargo_metadata::Package,
     exclude_features: &HashSet<String>,
     config: &ResolvedFeatures,
     max_combinations: u128,
 ) -> eyre::Result<BTreeSet<BTreeSet<&'a String>>> {
-    let package_name = &package.name;
-    let groups = &config.mutually_exclusive_features;
-    let implications = FeatureImplications::new(package);
-
-    let included = known_include_features(&package.features, &config.include_features);
-    if let Some(conflict) =
-        GroupConflict::find(&implications.closure(included.iter().copied()), groups)
-    {
-        eyre::bail!(
-            "invalid mutually_exclusive_features for package `{package_name}`: include_features enables both `{}` and `{}` of group {} in every combination",
-            conflict.first,
-            conflict.second,
-            format_feature_group(conflict.group),
-        );
+    struct Row<'a> {
+        features: BTreeSet<&'a String>,
+        selected: BTreeMap<usize, &'a str>,
     }
+
+    let package_name = &package.name;
+    let implications = FeatureImplications::new(package);
+    let group_of = config
+        .mutually_exclusive_features
+        .iter()
+        .enumerate()
+        .flat_map(|(index, group)| group.iter().map(move |member| (member.as_str(), index)))
+        .collect::<HashMap<_, _>>();
+
+    // Every combination contains the included features and extends this one.
+    let included = known_include_features(&package.features, &config.include_features);
+    let selected = selected_members(&implications.closure(included.iter().copied()), &group_of)
+        .map_err(|GroupConflict { first, second }| {
+            eyre::eyre!(
+                "invalid mutually_exclusive_features for package `{package_name}`: include_features enables both `{first}` and `{second}` of one group in every combination"
+            )
+        })?;
 
     let varied = package
         .features
@@ -479,6 +489,7 @@ fn generate_mutually_exclusive_combinations<'a>(
             config.only_features.is_empty() || config.only_features.contains(*feature)
         })
         .collect::<BTreeSet<_>>();
+    let num_features = varied.len();
     let universes = if config.isolated_feature_sets.is_empty() {
         vec![varied]
     } else {
@@ -486,59 +497,58 @@ fn generate_mutually_exclusive_combinations<'a>(
             .isolated_feature_sets
             .iter()
             .map(|set| {
-                varied
-                    .iter()
-                    .copied()
-                    .filter(|feature| set.contains(*feature))
+                set.iter()
+                    .filter_map(|feature| varied.get(feature).copied())
                     .collect()
             })
             .collect()
     };
 
-    let mut combinations = BTreeSet::new();
+    let mut combinations = BTreeSet::from([included.clone()]);
     for universe in universes {
-        let mut rows = vec![included.clone()];
-        for feature in universe.iter().copied() {
-            if let Some(conflict) = GroupConflict::find(&implications.closure([feature]), groups) {
-                eyre::bail!(
-                    "invalid mutually_exclusive_features for package `{package_name}`: feature `{feature}` alone enables both `{}` and `{}` of group {}, so no combination could contain it; add it to exclude_features, and to include_feature_sets if it should still be checked",
-                    conflict.first,
-                    conflict.second,
-                    format_feature_group(conflict.group),
-                );
-            }
+        let mut rows = vec![Row {
+            features: included.clone(),
+            selected: selected.clone(),
+        }];
+        for feature in universe {
+            let members = selected_members(&implications.closure([feature]), &group_of).map_err(
+                |GroupConflict { first, second }| {
+                    eyre::eyre!(
+                        "invalid mutually_exclusive_features for package `{package_name}`: feature `{feature}` alone enables both `{first}` and `{second}` of one group, so no combination could contain it; add it to exclude_features, and to include_feature_sets if it should still be checked"
+                    )
+                },
+            )?;
 
-            // Checking pairs is enough: when a combination enables two members, either one of its
-            // features enables both, which is rejected above, or two of them enable one each.
-            let conflicting = included
-                .iter()
-                .chain(&universe)
-                .copied()
-                .filter(|other| {
-                    GroupConflict::find(&implications.closure([feature, *other]), groups).is_some()
-                })
-                .collect::<BTreeSet<_>>();
-            let extended = rows
-                .iter()
-                .filter(|row| row.is_disjoint(&conflicting))
-                .cloned()
-                .update(|row| {
-                    row.insert(feature);
-                })
-                .collect::<Vec<_>>();
-            rows.extend(extended);
-
-            if u128::try_from(combinations.len() + rows.len())? > max_combinations {
-                return Err(FeatureCombinationError::TooManyConfigurations {
-                    package: package_name.to_string(),
-                    num_features: universe.len(),
-                    num_configurations: None,
-                    limit: max_combinations,
+            let mut extended = Vec::new();
+            for row in &rows {
+                let conflicts = members.iter().any(|(group, member)| {
+                    row.selected
+                        .get(group)
+                        .is_some_and(|selected| selected != member)
+                });
+                if conflicts {
+                    continue;
                 }
-                .into());
+                let mut features = row.features.clone();
+                features.insert(feature);
+                let mut selected = row.selected.clone();
+                selected.extend(&members);
+
+                // Isolated sets share combinations, which count once.
+                combinations.insert(features.clone());
+                if u128::try_from(combinations.len())? > max_combinations {
+                    return Err(FeatureCombinationError::TooManyConfigurations {
+                        package: package_name.to_string(),
+                        num_features,
+                        num_configurations: None,
+                        limit: max_combinations,
+                    }
+                    .into());
+                }
+                extended.push(Row { features, selected });
             }
+            rows.extend(extended);
         }
-        combinations.extend(rows);
     }
     Ok(combinations)
 }
@@ -1217,6 +1227,24 @@ mod test {
         };
 
         let want = vec![vec!["default"]];
+        let have = package.feature_combinations(&config)?;
+
+        sim_assert_eq!(have: have, want: want);
+        Ok(())
+    }
+
+    /// The two sets share the row `[]`, which counts once.
+    #[test_util::test]
+    fn mutually_exclusive_limit_counts_rows_shared_by_isolated_sets_once() -> eyre::Result<()> {
+        let package = package_with_features(&["cuda", "metal"])?;
+        let config = ResolvedFeatures {
+            isolated_feature_sets: vec![group(&["cuda"]), group(&["metal"])],
+            mutually_exclusive_features: vec![group(&["cuda", "metal"])],
+            max_combinations: Some(3),
+            ..ResolvedFeatures::default()
+        };
+
+        let want = vec![vec![], vec!["cuda"], vec!["metal"]];
         let have = package.feature_combinations(&config)?;
 
         sim_assert_eq!(have: have, want: want);

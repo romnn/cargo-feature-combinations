@@ -29,7 +29,8 @@ If you hit the limit unexpectedly, that's usually a sign the matrix should be
 shaped with `mutually_exclusive_features`, `isolated_feature_sets`,
 `only_features`, or `skip_optional_dependencies` rather than simply raised.
 Mutually exclusive groups retain cross-play with every independent feature and
-are counted directly as `(group size + 1)` choices, so they are the right tool
+count only combinations without a conflict, `(group size + 1)` choices per
+group when no other feature implies a member, so they are the right tool
 when features are alternatives rather than independent sub-matrices.
 
 `required_feature_groups` does not help with the limit: it removes

@@ -8,8 +8,8 @@
   implies, as `required_feature_groups` already does. With
   `default = ["rustls"]`, the group `["native-tls", "rustls"]` also drops
   `[default, native-tls]`, so `exclude_feature_sets` entries for features that
-  imply a member are no longer needed, and `max_combinations` counts only the
-  combinations that remain (#45).
+  imply a member are no longer needed, and `max_combinations` does not
+  count the combinations the groups rule out (#45).
 - **Breaking:** a feature that enables two members of a
   `mutually_exclusive_features` group by itself, such as
   `full = ["native-tls", "rustls"]`, is now an error, because no combination
