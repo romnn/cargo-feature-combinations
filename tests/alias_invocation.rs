@@ -283,3 +283,39 @@ fn wrapper_alias_outside_workspace_uses_cargo_fc_manifest() -> eyre::Result<()> 
     );
     Ok(())
 }
+
+/// `cargo metadata` creates a missing `Cargo.lock` unless `--locked` reaches it.
+#[test_util::test]
+fn locking_flags_from_an_alias_reach_cargo_metadata() -> eyre::Result<()> {
+    for (alias, args) in [
+        (r#"ck = "check --locked""#, &["ck"][..]),
+        (r#"ck = "check --locked""#, &["matrix", "ck"][..]),
+        // Cargo expands this one itself, because it shadows a built-in command.
+        (r#"t = "nextest run --locked""#, &["matrix", "t"][..]),
+    ] {
+        let temp = TempDir::new()?;
+        temp.child("Cargo.toml").write_str(indoc! {r#"
+            [package]
+            name = "app"
+            version = "0.1.0"
+            edition = "2021"
+        "#})?;
+        temp.child("src/lib.rs").write_str("")?;
+        temp.child(".cargo/config.toml").write_str(&formatdoc! {"
+            [alias]
+            {alias}
+        "})?;
+
+        let output = Command::new(env!("CARGO_BIN_EXE_cargo-fc"))
+            .current_dir(temp.path())
+            .arg("fc")
+            .args(args)
+            .output()?;
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{args:?}: {stderr}");
+        assert!(stderr.contains("--locked"), "{args:?}: {stderr}");
+        assert!(!temp.child("Cargo.lock").path().exists(), "{args:?}");
+    }
+    Ok(())
+}

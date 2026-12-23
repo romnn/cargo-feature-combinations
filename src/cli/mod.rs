@@ -85,7 +85,8 @@ pub struct Options {
     pub env_set: Vec<(String, EnvValue)>,
     /// Explicit child-process environment removals from `--unset-env KEY`.
     pub env_remove: Vec<String>,
-    /// Cargo's lockfile flags (`--frozen`, `--locked`, `--offline`).
+    /// Cargo's lockfile flags (`--frozen`, `--locked`, `--offline`), from the
+    /// command line and from the cargo alias it names.
     ///
     /// Besides being forwarded to every spawned cargo process, these must
     /// also constrain the `cargo metadata` discovery step: resolving
@@ -241,7 +242,7 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
         }
 
         if is_locking_flag(arg) {
-            record_locking_flag(&mut options, arg);
+            options.record_locking_flag(arg);
             forwarded.push(arg.clone());
             index += 1;
             continue;
@@ -446,15 +447,17 @@ fn terminal_flag_command(arg: &str, state: SubcommandState) -> eyre::Result<Opti
 
 /// Cargo's lockfile flags, honored by `cargo metadata` as well as by every
 /// spawned cargo process.
-fn is_locking_flag(arg: &str) -> bool {
+pub(crate) fn is_locking_flag(arg: &str) -> bool {
     matches!(arg, "--frozen" | "--locked" | "--offline")
 }
 
-fn record_locking_flag(options: &mut Options, arg: &str) {
-    // Repeating a flag is legal for cargo, but one copy is enough for the
-    // metadata invocation.
-    if !options.locking_flags.iter().any(|flag| flag == arg) {
-        options.locking_flags.push(arg.to_string());
+impl Options {
+    pub(crate) fn record_locking_flag(&mut self, arg: &str) {
+        // Repeating a flag is legal for cargo, but one copy is enough for the
+        // metadata invocation.
+        if !self.locking_flags.iter().any(|flag| flag == arg) {
+            self.locking_flags.push(arg.to_string());
+        }
     }
 }
 
@@ -558,7 +561,7 @@ fn consume_matrix_arg(
     if is_locking_flag(arg) {
         // Nothing is spawned, but the flags still constrain the
         // `cargo metadata` step the matrix is built from.
-        record_locking_flag(options, arg);
+        options.record_locking_flag(arg);
         return Ok(Some(1));
     }
 
