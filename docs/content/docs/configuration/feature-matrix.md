@@ -284,7 +284,7 @@ requires-gpu = false
 
 Some features imply others. When a `full` feature enables both `json` and `yaml`, a combination like `{full, json}` resolves — after Cargo's feature unification — to the same effective set as `{full}` alone. `cargo fc` drops the redundant combination automatically, so it isn't checked twice.
 
-Enabling a feature of an optional dependency counts too: Cargo turns on the dependency's own feature with it, so with `tls = ["foo/bar"]`, `{foo, tls}` is equivalent to `{tls}`. The weak form `foo?/bar` enables nothing on its own. A dependency declared only under `[target.'cfg(...)'.dependencies]` counts on the targets where it applies, so there the two are equivalent and elsewhere both are checked. `cargo fc` asks `cargo tree` which targets those are. In a proc-macro package such dependencies are left out.
+Enabling a feature of an optional dependency counts too: Cargo turns on the dependency's own feature with it, so with `tls = ["foo/bar"]`, `{foo, tls}` is equivalent to `{tls}`. The weak form `foo?/bar` enables nothing on its own. A dependency declared only under `[target.'cfg(...)'.dependencies]` counts for each target where Cargo turns on its feature, which `cargo fc` asks `cargo tree`. With resolver 2 and later, those are the targets where the dependency applies. A package with a proc macro leaves such dependencies out.
 
 {{< cargofile "pruning/crates/app" >}}
 

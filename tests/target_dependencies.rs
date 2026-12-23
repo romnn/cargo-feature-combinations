@@ -55,7 +55,11 @@ fn cargo_fc(package: &TempDir, args: &[&str]) -> eyre::Result<Output> {
 
 /// The feature sets `cargo fc matrix` prints for `target`.
 fn matrix(package: &TempDir, target: &str) -> eyre::Result<Vec<String>> {
-    let output = cargo_fc(package, &["matrix", "--target", target])?;
+    matrix_with(package, target, &[])
+}
+
+fn matrix_with(package: &TempDir, target: &str, args: &[&str]) -> eyre::Result<Vec<String>> {
+    let output = cargo_fc(package, &[&["matrix", "--target", target], args].concat())?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)?;
@@ -122,6 +126,11 @@ fn implications_respect_the_configured_rustflags() -> eyre::Result<()> {
 
     sim_assert_eq!(matrix(&plain, LINUX)?, vec!["", "foo", "tls"]);
     sim_assert_eq!(matrix(&custom, LINUX)?, vec!["", "foo", "foo,tls", "tls"]);
+    // `--env` counts too, as it does in a run.
+    sim_assert_eq!(
+        matrix_with(&plain, LINUX, &["--env", "RUSTFLAGS=--cfg custom"])?,
+        vec!["", "foo", "foo,tls", "tls"]
+    );
     Ok(())
 }
 

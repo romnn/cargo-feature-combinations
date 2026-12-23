@@ -88,15 +88,15 @@ fn build_implication_graph(package: &cargo_metadata::Package) -> DiGraphMap<&str
 /// The implications that hold only where a target-specific dependency applies, as the
 /// dependencies' own features by the feature that enables them.
 ///
-/// A proc-macro package has none: its library builds for the host and its binaries for the
-/// target, so whether an implication holds can differ within one build.
+/// A package with a proc macro has none: the proc macro builds for the host and the rest of the
+/// package for the target, so whether an implication holds can differ within one build.
 fn target_specific_implications(package: &cargo_metadata::Package) -> BTreeMap<&str, Vec<&str>> {
     let mut implications = BTreeMap::<&str, Vec<&str>>::new();
-    if package
-        .targets
-        .iter()
-        .any(|target| target.kind.contains(&cargo_metadata::TargetKind::ProcMacro))
-    {
+    if package.targets.iter().any(|target| {
+        target
+            .crate_types
+            .contains(&cargo_metadata::CrateType::ProcMacro)
+    }) {
         return implications;
     }
 
@@ -609,6 +609,27 @@ mod test {
             })?;
             sim_assert_eq!(implications.closure([&tls]), want.into_iter().collect());
         }
+        Ok(())
+    }
+
+    /// A proc-macro example builds for the host beside a library for the target.
+    #[test_util::test]
+    fn package_with_a_proc_macro_has_no_target_specific_implications() -> eyre::Result<()> {
+        let mut package = package_with(
+            features(&[("foo", &["dep:foo"]), ("tls", &["foo/bar"])]),
+            &[dependency("foo", "foo", true, Some("cfg(windows)"))?],
+        )?;
+        assert!(implications_depend_on_target(&package));
+
+        package
+            .targets
+            .push(serde_json::from_value(serde_json::json!({
+                "name": "derive",
+                "kind": ["example"],
+                "crate_types": ["proc-macro"],
+                "src_path": "examples/derive.rs",
+            }))?);
+        assert!(!implications_depend_on_target(&package));
         Ok(())
     }
 

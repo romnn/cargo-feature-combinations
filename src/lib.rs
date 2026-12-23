@@ -168,9 +168,9 @@ struct CargoCommandDispatch<'a> {
     target_plans: &'a plan::targets::TargetPlans<'a>,
     options: &'a Options,
     cargo_args: Vec<&'a str>,
-    tokens: CommandTokens<'a>,
+    /// Name of the `+toolchain` the user gave, for installing its missing targets.
+    toolchain_name: Option<String>,
     generated_arg_placement: GeneratedArgPlacement,
-    workspace_config: &'a config::WorkspaceConfig,
     workspace_key: &'a str,
     workspace_root: &'a std::path::Path,
 }
@@ -226,6 +226,20 @@ fn print_help_or_version(bin_name: &str, options: &Options, cargo_args: &[String
     }
 }
 
+fn load_metadata(options: &Options) -> eyre::Result<cargo_metadata::Metadata> {
+    let mut cmd = cargo_metadata::MetadataCommand::new();
+    if let Some(ref manifest_path) = options.manifest_path {
+        cmd.manifest_path(manifest_path);
+    }
+    // Metadata discovery resolves dependencies and may update Cargo.lock, so
+    // `--frozen`/`--locked`/`--offline` must constrain it like any other
+    // cargo invocation.
+    if !options.locking_flags.is_empty() {
+        cmd.other_options(options.locking_flags.clone());
+    }
+    Ok(cmd.exec()?)
+}
+
 /// Run the cargo subcommand for all relevant feature combinations.
 ///
 /// This is the main entry point used by the binaries in this crate.
@@ -242,18 +256,7 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         return Ok(());
     }
 
-    // Get metadata for cargo package
-    let mut cmd = cargo_metadata::MetadataCommand::new();
-    if let Some(ref manifest_path) = options.manifest_path {
-        cmd.manifest_path(manifest_path);
-    }
-    // Metadata discovery resolves dependencies and may update Cargo.lock, so
-    // `--frozen`/`--locked`/`--offline` must constrain it like any other
-    // cargo invocation.
-    if !options.locking_flags.is_empty() {
-        cmd.other_options(options.locking_flags.clone());
-    }
-    let metadata = cmd.exec()?;
+    let metadata = load_metadata(&options)?;
 
     let ws_config = metadata.workspace_config()?;
     // Discover candidate packages without applying workspace exclusions; those
@@ -293,29 +296,12 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
     let mut evaluator = RustcCfgEvaluator::new(host.clone());
     let base_exclude = validated_base_exclude_packages(&metadata, &ws_config, ws_key)?;
 
-    let expansion = match prepared.cli_target.as_deref() {
-        Some(cli) => plan::targets::TargetExpansion::Explicit {
-            triple: cli,
-            // Only the command-line `--no-targets` lifts the package-level
-            // `targets` filter. Config-scoped `no_targets` stops sweep
-            // expansion for a command and must not silently authorize
-            // foreign-target builds a package opted out of.
-            force: options.flags.no_targets == Some(true),
-        },
-        None if selected
-            .iter()
-            .any(|package| !package.ignore_configured_targets) =>
-        {
-            plan::targets::TargetExpansion::Configured
-        }
-        None => plan::targets::TargetExpansion::Denied,
-    };
     let target_plans = plan::targets::build_target_plans(
         &selected,
         &ws_config,
         &base_exclude,
         plan::targets::TargetPlanRequest {
-            expansion,
+            expansion: target_expansion(prepared.cli_target.as_deref(), &options, &selected),
             raw_command: tokens.raw,
             resolved_command: tokens.resolved,
         },
@@ -323,29 +309,44 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         &mut evaluator,
     )?;
 
+    // Taken off the forwarded args, because a `+toolchain` reaching the child is a
+    // hard error there: `$CARGO` names a toolchain-pinned binary, and only
+    // rustup's proxy ever understands the token.
+    let mut cargo_args: Vec<&str> = prepared.args.iter().map(String::as_str).collect();
+    let toolchain_name = cli::rustup_toolchain(&cargo_args);
+    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
+
+    // The matrix is planned from the same inputs as the run it previews.
+    let matrix = matches!(options.command, Some(Command::FeatureMatrix { .. }));
+    let context = plan::execution::PlanBuildContext {
+        workspace_config: &ws_config,
+        raw_command: tokens.raw,
+        resolved_command: tokens.resolved,
+        cli_driver: options.driver.as_deref(),
+        cli_env_set: &options.env_set,
+        cli_env_remove: &options.env_remove,
+        default_diagnostics_allowed: !matrix
+            && cli::builtin_diagnostics_safe(tokens.resolved.or(tokens.raw)),
+        host,
+        matrix,
+        locking_flags: &options.locking_flags,
+        toolchain: toolchain.as_ref(),
+    };
+
     let result = if let Some(Command::FeatureMatrix { pretty }) = options.command {
-        print_matrix_command(
-            &target_plans,
-            &options,
-            &ws_config,
-            tokens,
-            pretty,
-            host,
-            &mut evaluator,
-        )
+        print_matrix_command(&target_plans, &options, &context, pretty, &mut evaluator)
     } else {
         run_cargo_command(
             CargoCommandDispatch {
                 target_plans: &target_plans,
                 options: &options,
-                cargo_args: prepared.args.iter().map(String::as_str).collect(),
-                tokens,
+                cargo_args,
+                toolchain_name,
                 generated_arg_placement: prepared.generated_arg_placement,
-                workspace_config: &ws_config,
                 workspace_key: ws_key,
                 workspace_root: metadata.workspace_root.as_std_path(),
             },
-            host,
+            &context,
             &mut evaluator,
         )
     };
@@ -363,18 +364,37 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
     }
 }
 
+fn target_expansion<'a>(
+    cli_target: Option<&'a str>,
+    options: &Options,
+    selected: &[plan::targets::SelectedPackage<'_>],
+) -> plan::targets::TargetExpansion<'a> {
+    match cli_target {
+        Some(cli) => plan::targets::TargetExpansion::Explicit {
+            triple: cli,
+            // Only the command-line `--no-targets` lifts the package-level
+            // `targets` filter. Config-scoped `no_targets` stops sweep
+            // expansion for a command and must not silently authorize
+            // foreign-target builds a package opted out of.
+            force: options.flags.no_targets == Some(true),
+        },
+        None if selected
+            .iter()
+            .any(|package| !package.ignore_configured_targets) =>
+        {
+            plan::targets::TargetExpansion::Configured
+        }
+        None => plan::targets::TargetExpansion::Denied,
+    }
+}
+
 /// The environment cargo-fc resolves aliases in: its own, with the
 /// `--env` and `--unset-env` overrides every child receives.
 ///
 /// Manifest `env` patches are left out, because they depend on the command and
 /// target that alias resolution selects.
-/// Matrix mode spawns no child, so the overrides have no effect there, as its
-/// note about them says.
 fn cli_alias_env(options: &Options) -> config::ResolvedEnv {
     let mut env = config::ResolvedEnv::default();
-    if matches!(options.command, Some(Command::FeatureMatrix { .. })) {
-        return env;
-    }
     for name in &options.env_remove {
         env.remove(name);
     }
@@ -476,30 +496,12 @@ fn selected_packages_for_target_planning<'a>(
 fn print_matrix_command(
     target_plans: &plan::targets::TargetPlans<'_>,
     options: &Options,
-    workspace: &config::WorkspaceConfig,
-    tokens: CommandTokens<'_>,
+    context: &plan::execution::PlanBuildContext<'_>,
     pretty: bool,
-    host: Option<target::TargetTriple>,
     evaluator: &mut impl cfg_eval::CfgEvaluator,
 ) -> eyre::Result<ExitCode> {
-    let context = plan::execution::PlanBuildContext {
-        workspace_config: workspace,
-        raw_command: tokens.raw,
-        resolved_command: tokens.resolved,
-        cli_driver: None,
-        // Like `cli_driver`, the CLI env overlay is a run-only input: matrix
-        // output never contains environment data, and `note_matrix_noop_flags`
-        // tells the user `--env`/`--unset-env` are ignored here.
-        cli_env_set: &[],
-        cli_env_remove: &[],
-        default_diagnostics_allowed: false,
-        host,
-        matrix: true,
-        locking_flags: &options.locking_flags,
-        toolchain: None,
-    };
     let mut plan_set =
-        plan::execution::build_execution_plans(target_plans, options.flags, &context, evaluator)?;
+        plan::execution::build_execution_plans(target_plans, options.flags, context, evaluator)?;
     plan::maximal::maybe_retain_maximal_feature_sets(&mut plan_set);
     hints::note_matrix_noop_flags(options);
     matrix::print_matrix_for_execution_plans(&plan_set, pretty)?;
@@ -508,53 +510,35 @@ fn print_matrix_command(
 
 fn run_cargo_command(
     dispatch: CargoCommandDispatch<'_>,
-    host: Option<target::TargetTriple>,
+    context: &plan::execution::PlanBuildContext<'_>,
     evaluator: &mut impl cfg_eval::CfgEvaluator,
 ) -> eyre::Result<ExitCode> {
     let options = dispatch.options;
-    let default_diagnostics_allowed =
-        cli::builtin_diagnostics_safe(dispatch.tokens.resolved.or(dispatch.tokens.raw));
-    // Taken off the forwarded args, because a `+toolchain` reaching the child is a
-    // hard error there: `$CARGO` names a toolchain-pinned binary, and only
-    // rustup's proxy ever understands the token.
-    let mut cargo_args = dispatch.cargo_args;
-    let toolchain_name = cli::rustup_toolchain(&cargo_args);
-    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
-    let context = plan::execution::PlanBuildContext {
-        workspace_config: dispatch.workspace_config,
-        raw_command: dispatch.tokens.raw,
-        resolved_command: dispatch.tokens.resolved,
-        cli_driver: options.driver.as_deref(),
-        cli_env_set: &options.env_set,
-        cli_env_remove: &options.env_remove,
-        default_diagnostics_allowed,
-        host,
-        matrix: false,
-        locking_flags: &options.locking_flags,
-        toolchain: toolchain.as_ref(),
-    };
     let mut plan_set = plan::execution::build_execution_plans(
         dispatch.target_plans,
         options.flags,
-        &context,
+        context,
         evaluator,
     )?;
     plan::maximal::maybe_retain_maximal_feature_sets(&mut plan_set);
     driver::finalize_plan_drivers(&mut plan_set)?;
-    maybe_install_missing_targets(&plan_set, toolchain_name)?;
-    let mode =
-        runner::resolve_execution_mode(&cargo_args, &plan_set, dispatch.generated_arg_placement);
+    maybe_install_missing_targets(&plan_set, dispatch.toolchain_name)?;
+    let mode = runner::resolve_execution_mode(
+        &dispatch.cargo_args,
+        &plan_set,
+        dispatch.generated_arg_placement,
+    );
     hints::warn_ignored_diagnostics_config(
         options,
-        dispatch.tokens.raw,
-        dispatch.tokens.resolved,
+        context.raw_command,
+        context.resolved_command,
         dispatch.workspace_key,
         &plan_set,
     );
     runner::run_execution_plans(
         &plan_set,
-        cargo_args,
-        toolchain.as_ref(),
+        dispatch.cargo_args,
+        context.toolchain,
         mode,
         dispatch.generated_arg_placement,
         &runner::WorkspaceLocation {
@@ -741,28 +725,6 @@ mod test {
             selected.ignore_configured_targets,
             selected.target_decision_explicit,
         ))
-    }
-
-    /// `--env` and `--unset-env` steer aliases only where a child runs, so
-    /// matrix output resolves them as without the overrides.
-    #[test_util::test]
-    fn cli_env_steers_aliases_in_run_mode_only() -> eyre::Result<()> {
-        let mut options = Options::default();
-        options.env_set.push((
-            "FC_TEST_ALIAS_ENV".to_string(),
-            serde_json::from_value(serde_json::json!("test"))?,
-        ));
-
-        let run = cli_alias_env(&options);
-        options.command = Some(Command::FeatureMatrix { pretty: false });
-        let matrix = cli_alias_env(&options);
-
-        assert_eq!(
-            run.effective_var("FC_TEST_ALIAS_ENV").as_deref(),
-            Some(std::ffi::OsStr::new("test"))
-        );
-        assert_eq!(matrix.effective_var("FC_TEST_ALIAS_ENV"), None);
-        Ok(())
     }
 
     #[test_util::test]

@@ -639,7 +639,7 @@ mod test {
 
     /// Batched, Cargo would enable `foo` for both targets.
     #[test_util::test]
-    fn aggregate_invocation_plans_split_targets_whose_implications_differ() -> eyre::Result<()> {
+    fn aggregate_invocation_plans_never_batch_target_specific_implications() -> eyre::Result<()> {
         let mut package = package("a")?;
         package.features = [
             ("foo".to_string(), string_vec(&["dep:foo"])),

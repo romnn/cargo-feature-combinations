@@ -146,8 +146,7 @@ fn cli_env_overrides_decide_the_alias() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A recursive alias fails before planning, as Cargo fails, even in matrix
-/// mode, which never spawns Cargo.
+/// A recursive alias fails before planning, as Cargo fails, in matrix mode too.
 #[test_util::test]
 fn recursive_alias_fails_like_cargo() -> eyre::Result<()> {
     let fixture = Fixture::new()?;

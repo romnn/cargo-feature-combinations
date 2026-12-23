@@ -28,10 +28,12 @@
   `include_feature_sets`, which used to exceed it without an error (#51).
 - Pruning, `mutually_exclusive_features` and `required_feature_groups` now
   follow a feature such as `tls = ["foo/bar"]` when `foo` is an optional
-  dependency declared only for some targets. On those targets Cargo enables the
-  `foo` feature too, which `cargo fc` used to miss. `--aggregate-targets` no
+  dependency declared only for some targets. Where Cargo enables the `foo`
+  feature with it, `cargo fc` used to miss that. `--aggregate-targets` no
   longer batches the targets of such a package, since Cargo would enable `foo`
   for all of them (#50).
+- `cargo fc matrix` now applies `--env`, `--unset-env` and `+toolchain` when it
+  plans, so it previews the run with the same arguments (#50).
 
 ## [0.10.0]
 
