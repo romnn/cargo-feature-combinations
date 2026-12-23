@@ -35,6 +35,9 @@
   feature with it, `cargo fc` used to miss that. `--aggregate-targets` no
   longer batches the targets of such a package, since Cargo would enable `foo`
   for all of them (#50).
+- Sets listed in `include_feature_sets` now stay in the matrix, as documented.
+  Pruning used to replace one with a smaller equivalent combination, and
+  `--maximal-features` dropped one that a larger combination contains (#56).
 - `cargo fc matrix` now applies `--env`, `--unset-env` and `+toolchain` when it
   plans, so it previews the run with the same arguments (#50).
 - `--locked`, `--offline` and `--frozen` in a cargo alias, such as

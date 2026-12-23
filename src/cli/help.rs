@@ -57,7 +57,8 @@ const HELP_TEXT: &str = indoc! {r#"
                                 =false to check every generated combination
         --show-pruned           Show pruned feature combinations in the summary
         --maximal-features      Run only maximal feature sets: combinations that
-                                are not a subset of another generated combination.
+                                are not a subset of another generated combination,
+                                plus the sets listed in `include_feature_sets`.
                                 An unconstrained matrix collapses into a single
                                 all-features invocation per package-target, while
                                 mutually exclusive features and other matrix
@@ -188,7 +189,8 @@ const HELP_TEXT: &str = indoc! {r#"
     # unless one is already present there.
     #
     # Referencing an unknown feature here is an error. Options that exclude or
-    # restrict features are ignored for these sets.
+    # restrict features are ignored for these sets, and neither pruning nor
+    # `--maximal-features` drops them.
     include_feature_sets = [
         ["foo-a", "bar-a", "other-a"],
     ] # formerly "exact_combinations"
@@ -294,7 +296,8 @@ const MATRIX_HELP_TEXT: &str = indoc! {r#"
         --packages-only         Emit one row per package-target instead of one row
                                 per feature combination
         --maximal-features      Keep only maximal feature sets: those that are not
-                                a subset of another generated combination
+                                a subset of another generated combination, plus
+                                the sets listed in `include_feature_sets`
         --prune-implied         Automatic pruning of redundant feature combinations
                                 implied by other features. On by default; pass
                                 =false to emit every generated combination

@@ -46,6 +46,9 @@ package-target matrix: combinations that are not a subset of another generated c
 unconstrained matrix the full feature set is itself a combination, so everything collapses into a
 single all-features run. Mutually exclusive features, excluded combinations, isolated feature sets,
 and target-specific feature rules stay in force and keep one run per remaining maximal alternative.
+Sets listed in
+[`include_feature_sets`]({{< ref "../configuration/feature-matrix.md#include_feature_sets" >}}) are
+kept too, even when a larger one contains them.
 The same collapse applies to `cargo fc matrix` output.
 
 Unused-dependency auditing with

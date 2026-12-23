@@ -507,9 +507,8 @@ fn print_matrix_command(
     pretty: bool,
     evaluator: &mut impl cfg_eval::CfgEvaluator,
 ) -> eyre::Result<ExitCode> {
-    let mut plan_set =
+    let plan_set =
         plan::execution::build_execution_plans(target_plans, options.flags, context, evaluator)?;
-    plan::maximal::maybe_retain_maximal_feature_sets(&mut plan_set);
     hints::note_matrix_noop_flags(options);
     matrix::print_matrix_for_execution_plans(&plan_set, pretty)?;
     Ok(None)
@@ -527,7 +526,6 @@ fn run_cargo_command(
         context,
         evaluator,
     )?;
-    plan::maximal::maybe_retain_maximal_feature_sets(&mut plan_set);
     driver::finalize_plan_drivers(&mut plan_set)?;
     maybe_install_missing_targets(&plan_set, dispatch.toolchain_name)?;
     let mode = runner::resolve_execution_mode(

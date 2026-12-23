@@ -67,6 +67,30 @@ fn combination_limit(config: &ResolvedFeatures) -> u128 {
         .unwrap_or(DEFAULT_MAX_FEATURE_COMBINATIONS)
 }
 
+/// The sorted rows `include_feature_sets` adds, which pruning and maximal mode keep.
+///
+/// A non-empty `allow_feature_sets` is the complete matrix, so no row is added to it.
+pub(crate) fn listed_rows<'a>(
+    package: &'a cargo_metadata::Package,
+    config: &ResolvedFeatures,
+) -> BTreeSet<Vec<&'a String>> {
+    if !config.allow_feature_sets.is_empty() {
+        return BTreeSet::new();
+    }
+    config
+        .include_feature_sets
+        .iter()
+        .map(|set| {
+            // Names the package does not declare are dropped.
+            set.iter()
+                .filter_map(|feature| package.features.get_key_value(feature))
+                .map(|(feature, _)| feature)
+                .sorted()
+                .collect()
+        })
+        .collect()
+}
+
 fn build_matrix<'a>(
     package: &'a cargo_metadata::Package,
     implications: &FeatureImplications<'a>,
@@ -149,22 +173,11 @@ fn build_matrix<'a>(
         &config.required_feature_groups,
     );
 
-    // Add back exact combinations
-    for proposed_exact_combination in &config.include_feature_sets {
-        // Remove non-existent features and switch reference to that pointing to `self`
-        let exact_combination: BTreeSet<&'a String> = proposed_exact_combination
-            .iter()
-            .filter_map(|maybe_feature| {
-                package
-                    .features
-                    .get_key_value(maybe_feature)
-                    .map(|(k, _v)| k)
-            })
-            .collect::<BTreeSet<_>>();
-
-        // This exact combination may now be empty, but empty combination is always added anyway
-        filtered_powerset.insert(exact_combination);
-    }
+    filtered_powerset.extend(
+        listed_rows(package, config)
+            .into_iter()
+            .map(|row| row.into_iter().collect()),
+    );
 
     if config.no_empty_feature_set {
         // When enabled, drop the empty feature set (`[]`) from the final matrix.

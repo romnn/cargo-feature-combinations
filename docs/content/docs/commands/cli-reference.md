@@ -41,7 +41,7 @@ Both are cargo-fc's own subcommands: they print and exit, so they parse everythi
 | `--pedantic` | Treat warnings like errors in the summary and under `--fail-fast`. |
 | `--show-pruned` | Show pruned (redundant) combinations in the summary. |
 | `--prune-implied` | Automatic pruning of redundant combinations, on by default; `=false` disables it for the run. |
-| `--maximal-features` | Run only maximal feature sets: combinations that are not a subset of another generated combination. An unconstrained matrix collapses into a single all-features invocation per package-target, while matrix constraints keep one invocation per alternative. |
+| `--maximal-features` | Run only maximal feature sets: combinations that are not a subset of another generated combination, plus the sets listed in [`include_feature_sets`]({{< ref "../configuration/feature-matrix.md#include_feature_sets" >}}). An unconstrained matrix collapses into a single all-features invocation per package-target, while matrix constraints keep one invocation per alternative. |
 | `--packages-only` | In `matrix` mode, emit one row per package-target instead of per combination. |
 | `--only-packages-with-lib-target` | Only consider packages that have a library target. |
 | `--aggregate-targets` | Batch a combination's configured targets into a single Cargo invocation (one `--target` each). Faster on many cores; falls back to serial for `run` and pruned summaries. |

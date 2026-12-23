@@ -4,7 +4,8 @@ use crate::cargo_command::{cargo_command, target_implications};
 use crate::cfg_eval::CfgEvaluator;
 use crate::config::{Chain, EnvValue, FlagConfig, ResolvedEnv, ResolvedFlags, WorkspaceConfig};
 use crate::implication::{PrunedCombination, prune_with_implications};
-use crate::package::{feature_combinations, has_lib_target};
+use crate::package::{feature_combinations, has_lib_target, listed_rows};
+use crate::plan::maximal::maximal_feature_sets;
 use crate::plan::targets::{TargetPlan, TargetPlans};
 use crate::print_warning;
 use crate::target::{EffectiveTarget, TargetSource, TargetTriple};
@@ -83,7 +84,7 @@ pub struct PackageExecutionPlan<'a> {
 pub struct ExecutionPlanSet<'a> {
     /// Execution plans in deterministic target-plan order.
     pub plans: Vec<ExecutionPlan<'a>>,
-    /// Whether pruned combinations should be shown in the summary.
+    /// Whether there are pruned combinations to show in the summary.
     pub show_pruned: bool,
     /// Whether the `target = ...` field should be shown (not the implicit
     /// single-host default).
@@ -220,7 +221,11 @@ pub fn build_execution_plans<'a>(
 
     warn_packages_skipped_by_target_selection(&package_status);
 
-    let show_pruned = config_show_pruned;
+    let show_pruned = config_show_pruned
+        && plans
+            .iter()
+            .flat_map(|plan| &plan.package_plans)
+            .any(|package_plan| !package_plan.pruned.is_empty());
     let show_target = config_show_target || plans.len() > 1;
 
     Ok(ExecutionPlanSet {
@@ -301,9 +306,11 @@ fn resolve_package_execution_plan<'a>(
         )?;
 
         let all_combos = feature_combinations(planned.package, &implications, &resolved.features)?;
+        let listed = listed_rows(planned.package, &resolved.features);
         let prune_result = prune_with_implications(
             all_combos,
             &implications,
+            &listed,
             &resolved.features,
             flags.no_prune_implied,
         );
@@ -313,7 +320,12 @@ fn resolve_package_execution_plan<'a>(
             .into_iter()
             .map(|combo| combo.into_iter().cloned().collect())
             .collect();
-        (combinations, prune_result.pruned)
+        if flags.maximal_features {
+            let maximal = maximal_feature_sets(combinations, prune_result.pruned, &listed);
+            (maximal, Vec::new())
+        } else {
+            (combinations, prune_result.pruned)
+        }
     };
 
     Ok(PackagePlanOutcome::Kept(Box::new(PackageExecutionPlan {
@@ -630,6 +642,61 @@ mod test {
                 (string_vec(&["A", "B", "C"]), string_vec(&["B", "C"])),
             ],
         );
+        Ok(())
+    }
+
+    /// One package's request shows the pruned rows of every package, also when its own matrix
+    /// collapsed and has none.
+    #[test_util::test]
+    fn show_pruned_needs_a_request_and_a_pruned_row() -> eyre::Result<()> {
+        let package = |config: &serde_json::Value| -> eyre::Result<cargo_metadata::Package> {
+            let mut package =
+                crate::package::test::package_with_metadata(&["A", "B"], "cargo-fc", config)?;
+            package.features.insert("B".to_string(), string_vec(&["A"]));
+            Ok(package)
+        };
+        let requesting = package(&serde_json::json!({
+            "show_pruned": true,
+            "maximal_features": true,
+        }))?;
+        let ordinary = package(&serde_json::json!({}))?;
+
+        for (packages, want) in [
+            (vec![&requesting, &ordinary], true),
+            (vec![&requesting], false),
+            (vec![&ordinary], false),
+        ] {
+            let configs = packages
+                .iter()
+                .map(|package| package.config())
+                .collect::<eyre::Result<Vec<_>>>()?;
+            let target_plans = TargetPlans {
+                plans: vec![TargetPlan {
+                    target: TargetTriple("test-target".to_string()),
+                    ws_matched: Vec::new(),
+                    packages: packages
+                        .into_iter()
+                        .zip(&configs)
+                        .map(|(package, config)| PlannedPackage {
+                            package,
+                            config,
+                            target: effective_target("test-target"),
+                            show_target: true,
+                        })
+                        .collect(),
+                }],
+                base_exclude: std::collections::HashSet::new(),
+                contains_configured_assignments: false,
+            };
+            let plan_set = build_execution_plans(
+                &target_plans,
+                FlagConfig::default(),
+                &test_context(&crate::config::WorkspaceConfig::default()),
+                &mut StubEval,
+            )?;
+
+            assert_eq!(plan_set.show_pruned, want);
+        }
         Ok(())
     }
 

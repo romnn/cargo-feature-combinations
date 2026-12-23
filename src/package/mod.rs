@@ -3,7 +3,7 @@
 mod combinations;
 
 pub use combinations::FeatureCombinationError;
-pub(crate) use combinations::feature_combinations;
+pub(crate) use combinations::{feature_combinations, listed_rows};
 
 use crate::config::patch::{FeatureSetVecPatch, StringSetPatch};
 use crate::config::{Config, ResolvedFeatures, validate_package_metadata};
