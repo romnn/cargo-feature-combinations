@@ -156,8 +156,9 @@ pub struct FeatureMatrixPatch {
     #[serde(default)]
     pub matrix: Option<serde_json::Map<String, serde_json::Value>>,
     /// Maximum generated feature combinations before cargo-fc fails.
+    // Not `u128`, which serde cannot deserialize through the flattened scope structs.
     #[serde(default)]
-    pub max_combinations: Option<u128>,
+    pub max_combinations: Option<u64>,
 }
 
 /// Deprecated package-level feature keys kept as accepted input spellings.

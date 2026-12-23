@@ -5,6 +5,9 @@ use cargo_feature_combinations::{Package as _, ResolvedFeatures};
 use color_eyre::eyre::{self, OptionExt};
 use std::fmt::Write as _;
 
+mod common;
+use common::{metadata, single_crate};
+
 #[test_util::test]
 fn too_many_feature_configurations_errors_gracefully() -> eyre::Result<()> {
     let temp = assert_fs::TempDir::new()?;
@@ -50,5 +53,42 @@ fn too_many_feature_configurations_errors_gracefully() -> eyre::Result<()> {
         "unexpected error: {err}"
     );
 
+    Ok(())
+}
+
+/// `max_combinations` takes effect when it is read from a manifest.
+#[test_util::test]
+fn manifest_max_combinations_sets_the_limit() -> eyre::Result<()> {
+    // Two features produce four combinations.
+    let generate = |limit: u64| -> eyre::Result<usize> {
+        let temp = single_crate(&indoc::formatdoc! {r#"
+            [package]
+            name = "limited"
+            version = "0.1.0"
+            edition = "2021"
+
+            [features]
+            a = []
+            b = []
+
+            [package.metadata.cargo-fc]
+            max_combinations = {limit}
+        "#})?;
+        let metadata = metadata(&temp)?;
+        let package = metadata
+            .packages
+            .first()
+            .ok_or_eyre("the crate has a package")?;
+        let config = package.config()?;
+        let matrix = package.feature_matrix(&ResolvedFeatures::from_config(&config))?;
+        Ok(matrix.len())
+    };
+
+    assert_eq!(generate(4)?, 4);
+
+    let err = generate(3)
+        .err()
+        .ok_or_eyre("four combinations exceed a limit of 3")?;
+    assert!(err.to_string().contains("(limit: 3)"), "{err}");
     Ok(())
 }

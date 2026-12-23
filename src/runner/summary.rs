@@ -146,7 +146,7 @@ pub(crate) fn print_feature_combination_error(err: &FeatureCombinationError) {
             let _ = writeln!(
                 &mut stderr,
                 " {}",
-                num_configurations.map_or_else(|| "unbounded".to_string(), |v| v.to_string())
+                num_configurations.map_or_else(|| format!("more than {limit}"), |v| v.to_string())
             );
 
             let _ = stderr.set_color(&CYAN);
