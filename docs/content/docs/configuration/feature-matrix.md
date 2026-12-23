@@ -191,7 +191,7 @@ exclude_feature_sets = [[]]
 
 ## `include_feature_sets`
 
-Always add these exact combinations to the final matrix, unless one is already present. Other configuration is not applied to these sets.
+Always add these exact combinations to the final matrix, unless one is already present. Options that exclude or restrict features are not applied to these sets.
 
 ```toml
 # The exact stack you ship — always kept in the matrix, even if other rules
