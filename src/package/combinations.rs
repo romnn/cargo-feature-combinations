@@ -442,8 +442,8 @@ fn generate_combinations<'a>(
 
     let universes = varied_universes(package, &included, exclude_features, config);
 
-    // Without groups, n features alone make 2ⁿ combinations, so an oversized matrix is refused
-    // before any is built.
+    // Without groups, a universe of n features makes 2ⁿ combinations.
+    // One that exceeds the limit on its own is refused before any is built.
     if config.mutually_exclusive_features.is_empty() {
         let num_features = universes
             .iter()
@@ -457,7 +457,6 @@ fn generate_combinations<'a>(
             return Err(FeatureCombinationError::TooManyConfigurations {
                 package: package_name.to_string(),
                 num_features,
-                // Several isolated sets have more combinations than the largest one.
                 num_configurations: count.filter(|_| universes.len() == 1),
                 limit: max_combinations,
             }
