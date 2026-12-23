@@ -45,7 +45,7 @@ pub(crate) fn feature_combinations<'a>(
 ) -> eyre::Result<Vec<Vec<&'a String>>> {
     let combinations = build_matrix(package, implications, config)?;
 
-    // The generators refuse to build an oversized powerset, but rows also come from
+    // Generation stops at the limit, but rows also come from
     // `allow_feature_sets` and `include_feature_sets`, so the finished matrix is counted too.
     let num_configurations = u128::try_from(combinations.len())?;
     let limit = combination_limit(config);
@@ -115,11 +115,8 @@ fn build_matrix<'a>(
 
     validate_disjoint_groups(&package.name, &config.mutually_exclusive_features)?;
 
-    // Generate the base powerset from
-    // - all features
-    // - or from isolated sets, minus excluded features
     let base_powerset =
-        generate_base_powerset(package, implications, &effective_exclude_features, config)?;
+        generate_combinations(package, implications, &effective_exclude_features, config)?;
 
     // Filter out feature sets that contain skip sets
     let mut filtered_powerset = base_powerset
@@ -359,74 +356,6 @@ fn required_feature_groups_removed_every_row(
     )
 }
 
-fn checked_num_combinations(num_features: usize) -> Option<u128> {
-    if num_features >= u128::BITS as usize {
-        return None;
-    }
-    let shift: u32 = num_features.try_into().ok()?;
-    Some(1u128 << shift)
-}
-
-fn generate_base_powerset<'a>(
-    package: &'a cargo_metadata::Package,
-    implications: &FeatureImplications<'a>,
-    effective_exclude_features: &HashSet<String>,
-    config: &ResolvedFeatures,
-) -> eyre::Result<BTreeSet<BTreeSet<&'a String>>> {
-    let max_combinations = combination_limit(config);
-    if !config.mutually_exclusive_features.is_empty() {
-        return generate_mutually_exclusive_combinations(
-            package,
-            implications,
-            effective_exclude_features,
-            config,
-            max_combinations,
-        );
-    }
-    if !config.isolated_feature_sets.is_empty() {
-        return Ok(generate_isolated_base_powerset(
-            &package.name,
-            &package.features,
-            &config.isolated_feature_sets,
-            effective_exclude_features,
-            &config.include_features,
-            &config.only_features,
-            max_combinations,
-        )?);
-    }
-    Ok(generate_global_base_powerset(
-        &package.name,
-        &package.features,
-        effective_exclude_features,
-        &config.include_features,
-        &config.only_features,
-        max_combinations,
-    )?)
-}
-
-fn ensure_within_combination_limit(
-    package_name: &str,
-    num_features: usize,
-    limit: u128,
-) -> Result<(), FeatureCombinationError> {
-    let num_configurations = checked_num_combinations(num_features);
-    let exceeds = match num_configurations {
-        Some(n) => n > limit,
-        None => true,
-    };
-
-    if exceeds {
-        return Err(FeatureCombinationError::TooManyConfigurations {
-            package: package_name.to_string(),
-            num_features,
-            num_configurations,
-            limit,
-        });
-    }
-
-    Ok(())
-}
-
 /// Known `include_features` as references into `package_features`.
 ///
 /// These are chained into every generated combination, deliberately bypassing
@@ -441,53 +370,50 @@ fn known_include_features<'a>(
         .collect()
 }
 
-/// Generates the **global** base [powerset](Itertools::powerset) of features.
-/// Global features are all features that are defined in the package, except the
-/// features from the provided denylist.
+/// The features that vary, or one set of them for each distinct isolated set.
 ///
-/// The returned powerset is a two-level [`BTreeSet`], with the strings pointing
-/// back to the `package_features`.
-fn generate_global_base_powerset<'a>(
-    package_name: &str,
-    package_features: &'a BTreeMap<String, Vec<String>>,
+/// Included features never vary, so no two selections from one universe make the same combination.
+fn varied_universes<'a>(
+    package: &'a cargo_metadata::Package,
+    included: &BTreeSet<&'a String>,
     exclude_features: &HashSet<String>,
-    include_features: &HashSet<String>,
-    only_features: &HashSet<String>,
-    max_combinations: u128,
-) -> Result<BTreeSet<BTreeSet<&'a String>>, FeatureCombinationError> {
-    let included = known_include_features(package_features, include_features);
-    let features = package_features
+    config: &ResolvedFeatures,
+) -> Vec<BTreeSet<&'a String>> {
+    let varied = package
+        .features
         .keys()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .filter(|ft| !exclude_features.contains(*ft))
-        .filter(|ft| only_features.is_empty() || only_features.contains(*ft))
-        .collect::<BTreeSet<_>>();
-
-    ensure_within_combination_limit(package_name, features.len(), max_combinations)?;
-
-    Ok(features
-        .into_iter()
-        .powerset()
-        .map(|combination| {
-            combination
-                .into_iter()
-                .chain(included.iter().copied())
-                .collect::<BTreeSet<&'a String>>()
+        .filter(|feature| !included.contains(feature))
+        .filter(|feature| !exclude_features.contains(*feature))
+        .filter(|feature| {
+            config.only_features.is_empty() || config.only_features.contains(*feature)
         })
-        .collect())
+        .collect::<BTreeSet<_>>();
+    if config.isolated_feature_sets.is_empty() {
+        vec![varied]
+    } else {
+        config
+            .isolated_feature_sets
+            .iter()
+            .map(|set| {
+                set.iter()
+                    .filter_map(|feature| varied.get(feature).copied())
+                    .collect::<BTreeSet<_>>()
+            })
+            .unique()
+            .collect()
+    }
 }
 
-/// Generates the global or isolated matrix in which no combination enables two members of a
-/// mutually exclusive group, directly or through the features it implies.
+/// Generates the distinct combinations of the varied features, or of each isolated set of them,
+/// each with every included feature.
 ///
-/// Conflicting combinations are never built, so `max_combinations` counts only the others.
-fn generate_mutually_exclusive_combinations<'a>(
+/// Combinations that enable two members of a mutually exclusive group, directly or through the
+/// features they imply, are never built, so the limit counts only the others.
+fn generate_combinations<'a>(
     package: &'a cargo_metadata::Package,
     implications: &FeatureImplications<'a>,
     exclude_features: &HashSet<String>,
     config: &ResolvedFeatures,
-    max_combinations: u128,
 ) -> eyre::Result<BTreeSet<BTreeSet<&'a String>>> {
     struct Row<'a> {
         features: BTreeSet<&'a String>,
@@ -497,6 +423,7 @@ fn generate_mutually_exclusive_combinations<'a>(
     }
 
     let package_name = &package.name;
+    let max_combinations = combination_limit(config);
     let group_of = config
         .mutually_exclusive_features
         .iter()
@@ -513,28 +440,29 @@ fn generate_mutually_exclusive_combinations<'a>(
             )
         })?;
 
-    let varied = package
-        .features
-        .keys()
-        .filter(|feature| !included.contains(feature))
-        .filter(|feature| !exclude_features.contains(*feature))
-        .filter(|feature| {
-            config.only_features.is_empty() || config.only_features.contains(*feature)
-        })
-        .collect::<BTreeSet<_>>();
-    let universes = if config.isolated_feature_sets.is_empty() {
-        vec![varied]
-    } else {
-        config
-            .isolated_feature_sets
+    let universes = varied_universes(package, &included, exclude_features, config);
+
+    // Without groups, a universe of n features makes 2ⁿ combinations.
+    // One that exceeds the limit on its own is refused before any is built.
+    if config.mutually_exclusive_features.is_empty() {
+        let num_features = universes
             .iter()
-            .map(|set| {
-                set.iter()
-                    .filter_map(|feature| varied.get(feature).copied())
-                    .collect()
-            })
-            .collect()
-    };
+            .map(BTreeSet::len)
+            .max()
+            .unwrap_or_default();
+        let count = u32::try_from(num_features)
+            .ok()
+            .and_then(|num_features| 1u128.checked_shl(num_features));
+        if count.is_none_or(|count| count > max_combinations) {
+            return Err(FeatureCombinationError::TooManyConfigurations {
+                package: package_name.to_string(),
+                num_features,
+                num_configurations: count.filter(|_| universes.len() == 1),
+                limit: max_combinations,
+            }
+            .into());
+        }
+    }
 
     let mut combinations = BTreeSet::new();
     for universe in universes {
@@ -593,75 +521,6 @@ fn generate_mutually_exclusive_combinations<'a>(
         }
     }
     Ok(combinations)
-}
-
-/// Generates the **isolated** base [powerset](Itertools::powerset) of features.
-/// Isolated features are features from the provided isolated feature sets,
-/// except non-existent features and except the features from the provided
-/// denylist.
-///
-/// The returned powerset is a two-level [`BTreeSet`], with the strings pointing
-/// back to the `package_features`.
-fn generate_isolated_base_powerset<'a>(
-    package_name: &str,
-    package_features: &'a BTreeMap<String, Vec<String>>,
-    isolated_feature_sets: &[HashSet<String>],
-    exclude_features: &HashSet<String>,
-    include_features: &HashSet<String>,
-    only_features: &HashSet<String>,
-    max_combinations: u128,
-) -> Result<BTreeSet<BTreeSet<&'a String>>, FeatureCombinationError> {
-    // Collect known package features for easy querying
-    let known_features = package_features.keys().collect::<HashSet<_>>();
-    let included = known_include_features(package_features, include_features);
-
-    let mut worst_case_total: u128 = 0;
-    for isolated_feature_set in isolated_feature_sets {
-        let num_features = isolated_feature_set
-            .iter()
-            .filter(|ft| known_features.contains(*ft))
-            .filter(|ft| !exclude_features.contains(*ft))
-            .filter(|ft| only_features.is_empty() || only_features.contains(*ft))
-            .count();
-
-        let Some(n) = checked_num_combinations(num_features) else {
-            return Err(FeatureCombinationError::TooManyConfigurations {
-                package: package_name.to_string(),
-                num_features,
-                num_configurations: None,
-                limit: max_combinations,
-            });
-        };
-
-        worst_case_total = worst_case_total.saturating_add(n);
-        if worst_case_total > max_combinations {
-            return Err(FeatureCombinationError::TooManyConfigurations {
-                package: package_name.to_string(),
-                num_features,
-                num_configurations: Some(worst_case_total),
-                limit: max_combinations,
-            });
-        }
-    }
-
-    Ok(isolated_feature_sets
-        .iter()
-        .flat_map(|isolated_feature_set| {
-            isolated_feature_set
-                .iter()
-                .filter(|ft| known_features.contains(*ft)) // remove non-existent features
-                .filter(|ft| !exclude_features.contains(*ft)) // remove features from denylist
-                .filter(|ft| only_features.is_empty() || only_features.contains(*ft))
-                .powerset()
-                .map(|combination| {
-                    combination
-                        .into_iter()
-                        .filter_map(|feature| known_features.get(feature).copied())
-                        .chain(included.iter().copied())
-                        .collect::<BTreeSet<_>>()
-                })
-        })
-        .collect())
 }
 
 #[cfg(test)]
@@ -1329,6 +1188,69 @@ mod test {
             err.downcast_ref::<FeatureCombinationError>(),
             Some(FeatureCombinationError::TooManyConfigurations { limit: 3, .. })
         ));
+        Ok(())
+    }
+
+    /// The limit counts neither a row shared by isolated sets nor a pinned feature twice.
+    #[test_util::test]
+    fn max_combinations_counts_each_distinct_row_once() -> eyre::Result<()> {
+        let package = package_with_features(&["a", "b"])?;
+        let isolated = ResolvedFeatures {
+            isolated_feature_sets: vec![group(&["a"]), group(&["b"])],
+            ..ResolvedFeatures::default()
+        };
+        let pinned = ResolvedFeatures {
+            include_features: group(&["a"]),
+            ..ResolvedFeatures::default()
+        };
+
+        for (config, want) in [
+            (isolated, vec![vec![], vec!["a"], vec!["b"]]),
+            (pinned, vec![vec!["a"], vec!["a", "b"]]),
+        ] {
+            let limit = u128::try_from(want.len())?;
+            let have = package.feature_combinations(&ResolvedFeatures {
+                max_combinations: Some(limit),
+                ..config.clone()
+            })?;
+            sim_assert_eq!(have: have, want: want);
+
+            assert!(
+                package
+                    .feature_combinations(&ResolvedFeatures {
+                        max_combinations: Some(limit - 1),
+                        ..config
+                    })
+                    .is_err()
+            );
+        }
+        Ok(())
+    }
+
+    /// The error names an exact count only when it is the count of the whole matrix.
+    #[test_util::test]
+    fn oversized_matrix_reports_what_is_known_about_its_size() -> eyre::Result<()> {
+        let package = package_with_features(&["a", "b", "c"])?;
+        for (isolated_feature_sets, want) in [
+            (vec![], Some(8)),
+            (vec![group(&["a"]), group(&["b", "c"])], None),
+        ] {
+            let err = package
+                .feature_combinations(&ResolvedFeatures {
+                    isolated_feature_sets,
+                    max_combinations: Some(3),
+                    ..ResolvedFeatures::default()
+                })
+                .err()
+                .ok_or_eyre("the matrix should exceed limit 3")?;
+            let Some(FeatureCombinationError::TooManyConfigurations {
+                num_configurations, ..
+            }) = err.downcast_ref()
+            else {
+                eyre::bail!("unexpected error: {err}");
+            };
+            sim_assert_eq!(*num_configurations, want);
+        }
         Ok(())
     }
 

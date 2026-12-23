@@ -256,7 +256,8 @@ max_combinations = 250000
 ```
 
 Sets listed in [`allow_feature_sets`](#allow_feature_sets) and
-[`include_feature_sets`](#include_feature_sets) count too.
+[`include_feature_sets`](#include_feature_sets) count too. A combination that several
+[`isolated_feature_sets`](#isolated_feature_sets) share counts once.
 
 The two kinds of groups count differently:
 
