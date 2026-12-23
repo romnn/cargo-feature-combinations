@@ -65,7 +65,7 @@ include_features = ["feature-that-must-always-be-set"]
 
 ## `mutually_exclusive_features`
 
-Declare groups of alternatives where each generated combination may contain at
+Declare groups of alternatives where each generated combination may enable at
 most one member. The no-member choice is included, and features outside the
 groups keep their full powerset:
 
@@ -80,6 +80,23 @@ each independent-feature subset crossed with no backend, CUDA, Core ML, or
 WebGPU. A newly added feature remains visible automatically; a newly added
 backend also varies freely until it is deliberately added to the group.
 
+A combination enables a member by naming it or by naming a feature that implies
+it. With `default = ["rustls"]`, the group `["native-tls", "rustls"]` also drops
+`[default, native-tls]`, and a feature added later that implies `rustls` is kept
+apart from `native-tls` without further configuration.
+
+A feature that enables two members by itself, such as
+`full = ["native-tls", "rustls"]`, could appear in no combination. That is an
+error rather than a silent loss of coverage. Add such a feature to
+[`exclude_features`](#exclude_features), and to
+[`include_feature_sets`](#include_feature_sets) if it should still be checked:
+
+```toml
+mutually_exclusive_features = [["native-tls", "rustls"]]
+exclude_features = ["full"]
+include_feature_sets = [["full"]]
+```
+
 Multiple groups are allowed but must be disjoint. Two keys are not bound by the groups:
 
 - **`include_feature_sets`** can still add an exact combination containing multiple group members.
@@ -88,7 +105,7 @@ Multiple groups are allowed but must be disjoint. Two keys are not bound by the 
 If `include_features` pins a group member, that member becomes the only group
 choice — pinned features are added to every combination, so this holds even
 when `exclude_features` or `only_features` removes the member from the varied
-universe. Pinning two members of the same group is an error. Universe filters
+universe. Pinning features that enable two members of the same group is an error. Universe filters
 can remove members from the varied choices but never add them.
 
 Like the feature-set keys, this setting is patchable per target and command.
@@ -106,7 +123,8 @@ member. A combination that enables none of a group's features is dropped, and
 features outside the groups keep their full powerset, so a newly declared
 feature still enters the matrix automatically.
 
-A combination meets a group through the features it implies, too. Here a crate
+A combination meets a group through the features it implies, as it does for
+[`mutually_exclusive_features`](#mutually_exclusive_features). Here a crate
 needs exactly one TLS backend, and `rustls-webpki-roots` and `default` both
 enable `rustls`:
 
@@ -123,23 +141,13 @@ logging = []
 required_feature_groups = [["native-tls", "rustls"]]
 # ...and at most one.
 mutually_exclusive_features = [["native-tls", "rustls"]]
-# `default` and `rustls-webpki-roots` imply `rustls`.
-exclude_feature_sets = [
-  ["default", "native-tls"],
-  ["native-tls", "rustls-webpki-roots"],
-]
 ```
 
 Together these keys make every combination enable exactly one backend:
 
-- **`[]` and `[logging]`** are dropped.
+- **`[]` and `[logging]`** are dropped because they enable no backend.
+- **`[native-tls, rustls-webpki-roots]`** is dropped because it enables both.
 - **`[rustls-webpki-roots]`, `[default]` and `[logging, native-tls]`** stay.
-
-The `exclude_feature_sets` entries are needed because
-`mutually_exclusive_features` only looks at the features a combination names,
-not at the features they imply. Without them, `[native-tls, rustls-webpki-roots]`
-would stay and enable both backends. Add an entry whenever a new feature
-implies a group member.
 
 With several groups, a combination must meet every one of them. Like the exclusion rules, the
 groups leave two keys alone:
@@ -250,8 +258,8 @@ max_combinations = 250000
 The two kinds of groups count differently:
 
 - **Mutually exclusive groups** are counted after applying their constraint. For `u` unconstrained
-  features and groups of effective sizes `n₁, n₂, …`, the global base count is
-  `2ᵘ × (n₁ + 1) × (n₂ + 1) × …`.
+  features and groups of effective sizes `n₁, n₂, …`, where no feature implies a member, the global
+  base count is `2ᵘ × (n₁ + 1) × (n₂ + 1) × …`. Features that imply a member lower it further.
 - **Required feature groups** are not: the limit counts combinations before
   [`required_feature_groups`](#required_feature_groups) drops any.
 

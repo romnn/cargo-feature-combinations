@@ -19,14 +19,14 @@ pub enum FeatureCombinationError {
     /// combinations than this tool is willing to generate.
     #[error(
         "too many configurations for package `{package}`: {num_features} feature(s) would produce {} combinations (limit: {limit})",
-        .num_configurations.map_or_else(|| "an unbounded number of".to_string(), |v| v.to_string())
+        .num_configurations.map_or_else(|| format!("more than {limit}"), |v| v.to_string())
     )]
     TooManyConfigurations {
         /// Package name from Cargo metadata.
         package: String,
         /// Number of features considered for combination generation.
         num_features: usize,
-        /// Total number of configurations implied by `num_features`, if bounded.
+        /// Total number of configurations implied by `num_features`, if known.
         num_configurations: Option<u128>,
         /// Maximum number of configurations allowed before failing.
         limit: u128,
@@ -82,45 +82,34 @@ pub(super) fn feature_combinations<'a>(
 
     let effective_exclude_features = derive_effective_exclude_features(&package.features, config);
 
-    validate_mutually_exclusive_features(
-        &package.name,
-        &package.features,
-        &config.include_features,
-        &config.mutually_exclusive_features,
-    )?;
+    validate_disjoint_groups(&package.name, &config.mutually_exclusive_features)?;
 
     // Generate the base powerset from
     // - all features
     // - or from isolated sets, minus excluded features
-    let base_powerset = generate_base_powerset(
-        &package.name,
-        &package.features,
-        &effective_exclude_features,
-        config,
-    )?;
+    let base_powerset = generate_base_powerset(package, &effective_exclude_features, config)?;
 
     // Filter out feature sets that contain skip sets
     let mut filtered_powerset = base_powerset
         .into_iter()
         .filter(|feature_set| {
-            !violates_mutually_exclusive_features(feature_set, &config.mutually_exclusive_features)
-                && !config.exclude_feature_sets.iter().any(|skip_set| {
-                    if skip_set.is_empty() {
-                        // Special-case: an empty skip set means "exclude only the empty
-                        // feature set".
-                        //
-                        // Without this, the usual "all()" subset test would treat an empty
-                        // set as contained in every feature set (vacuously true), and thus
-                        // exclude *everything*.
-                        feature_set.is_empty()
-                    } else {
-                        // Remove feature sets containing any of the skip sets
-                        skip_set
-                            .iter()
-                            // Skip set is contained when all its features are contained
-                            .all(|skip_feature| feature_set.contains(skip_feature))
-                    }
-                })
+            !config.exclude_feature_sets.iter().any(|skip_set| {
+                if skip_set.is_empty() {
+                    // Special-case: an empty skip set means "exclude only the empty
+                    // feature set".
+                    //
+                    // Without this, the usual "all()" subset test would treat an empty
+                    // set as contained in every feature set (vacuously true), and thus
+                    // exclude *everything*.
+                    feature_set.is_empty()
+                } else {
+                    // Remove feature sets containing any of the skip sets
+                    skip_set
+                        .iter()
+                        // Skip set is contained when all its features are contained
+                        .all(|skip_feature| feature_set.contains(skip_feature))
+                }
+            })
         })
         .collect::<BTreeSet<_>>();
 
@@ -229,12 +218,7 @@ fn derive_effective_exclude_features(
     effective_exclude_features
 }
 
-fn validate_mutually_exclusive_features(
-    package_name: &str,
-    package_features: &BTreeMap<String, Vec<String>>,
-    include_features: &HashSet<String>,
-    groups: &[HashSet<String>],
-) -> eyre::Result<()> {
+fn validate_disjoint_groups(package_name: &str, groups: &[HashSet<String>]) -> eyre::Result<()> {
     for (left_index, left) in groups.iter().enumerate() {
         for right in groups.iter().skip(left_index + 1) {
             if let Some(shared) = left.intersection(right).sorted().next() {
@@ -246,27 +230,6 @@ fn validate_mutually_exclusive_features(
             }
         }
     }
-
-    for group in groups {
-        // Any *known* included member counts as forced: `include_features` are
-        // chained into every combination regardless of `exclude_features` /
-        // `only_features`, so filtering by the varied universe here would let
-        // two forced members slip through and silently empty the matrix.
-        let forced = group
-            .iter()
-            .filter(|feature| package_features.contains_key(*feature))
-            .filter(|feature| include_features.contains(*feature))
-            .sorted()
-            .take(2)
-            .collect::<Vec<_>>();
-        if let [first, second] = forced.as_slice() {
-            eyre::bail!(
-                "invalid mutually_exclusive_features for package `{package_name}`: group {} forces conflicting features `{first}` and `{second}` through include_features",
-                format_feature_group(group),
-            );
-        }
-    }
-
     Ok(())
 }
 
@@ -274,18 +237,28 @@ fn format_feature_group(group: &HashSet<String>) -> String {
     format!("[{}]", group.iter().sorted().join(", "))
 }
 
-fn violates_mutually_exclusive_features(
-    feature_set: &BTreeSet<&String>,
-    groups: &[HashSet<String>],
-) -> bool {
-    groups.iter().any(|group| {
-        group
-            .iter()
-            .filter(|feature| feature_set.contains(*feature))
-            .take(2)
-            .count()
-            >= 2
-    })
+/// Two members of one mutually exclusive group that are enabled together.
+struct GroupConflict<'a> {
+    group: &'a HashSet<String>,
+    first: &'a String,
+    second: &'a String,
+}
+
+impl<'a> GroupConflict<'a> {
+    /// Finds a conflict among the `enabled` features, which include the implied ones.
+    fn find(enabled: &BTreeSet<&str>, groups: &'a [HashSet<String>]) -> Option<Self> {
+        groups.iter().find_map(|group| {
+            let mut members = group
+                .iter()
+                .filter(|member| enabled.contains(member.as_str()))
+                .sorted();
+            Some(Self {
+                group,
+                first: members.next()?,
+                second: members.next()?,
+            })
+        })
+    }
 }
 
 /// Keeps the combinations whose implied features meet every required group.
@@ -361,44 +334,40 @@ fn checked_num_combinations(num_features: usize) -> Option<u128> {
 }
 
 fn generate_base_powerset<'a>(
-    package_name: &str,
-    package_features: &'a BTreeMap<String, Vec<String>>,
+    package: &'a cargo_metadata::Package,
     effective_exclude_features: &HashSet<String>,
     config: &ResolvedFeatures,
-) -> Result<BTreeSet<BTreeSet<&'a String>>, FeatureCombinationError> {
+) -> eyre::Result<BTreeSet<BTreeSet<&'a String>>> {
     let max_combinations = config
         .max_combinations
         .unwrap_or(DEFAULT_MAX_FEATURE_COMBINATIONS);
+    if !config.mutually_exclusive_features.is_empty() {
+        return generate_mutually_exclusive_combinations(
+            package,
+            effective_exclude_features,
+            config,
+            max_combinations,
+        );
+    }
     if !config.isolated_feature_sets.is_empty() {
-        return generate_isolated_base_powerset(
-            package_name,
-            package_features,
+        return Ok(generate_isolated_base_powerset(
+            &package.name,
+            &package.features,
             &config.isolated_feature_sets,
             effective_exclude_features,
             &config.include_features,
             &config.only_features,
             max_combinations,
-        );
+        )?);
     }
-    if !config.mutually_exclusive_features.is_empty() {
-        return generate_mutually_exclusive_global_base_powerset(
-            package_name,
-            package_features,
-            effective_exclude_features,
-            &config.include_features,
-            &config.only_features,
-            &config.mutually_exclusive_features,
-            max_combinations,
-        );
-    }
-    generate_global_base_powerset(
-        package_name,
-        package_features,
+    Ok(generate_global_base_powerset(
+        &package.name,
+        &package.features,
         effective_exclude_features,
         &config.include_features,
         &config.only_features,
         max_combinations,
-    )
+    )?)
 }
 
 fn ensure_within_combination_limit(
@@ -475,105 +444,103 @@ fn generate_global_base_powerset<'a>(
         .collect())
 }
 
-/// Generates the global matrix without materializing combinations that violate
-/// a mutually exclusive feature group.
-fn generate_mutually_exclusive_global_base_powerset<'a>(
-    package_name: &str,
-    package_features: &'a BTreeMap<String, Vec<String>>,
+/// Generates the global or isolated matrix in which no combination enables two members of a
+/// mutually exclusive group, directly or through the features it implies.
+///
+/// Conflicting combinations are never built, so `max_combinations` counts only valid ones.
+fn generate_mutually_exclusive_combinations<'a>(
+    package: &'a cargo_metadata::Package,
     exclude_features: &HashSet<String>,
-    include_features: &HashSet<String>,
-    only_features: &HashSet<String>,
-    mutually_exclusive_features: &[HashSet<String>],
+    config: &ResolvedFeatures,
     max_combinations: u128,
-) -> Result<BTreeSet<BTreeSet<&'a String>>, FeatureCombinationError> {
-    let included = known_include_features(package_features, include_features);
-    let features = package_features
+) -> eyre::Result<BTreeSet<BTreeSet<&'a String>>> {
+    let package_name = &package.name;
+    let groups = &config.mutually_exclusive_features;
+    let implications = FeatureImplications::new(package);
+
+    let included = known_include_features(&package.features, &config.include_features);
+    if let Some(conflict) =
+        GroupConflict::find(&implications.closure(included.iter().copied()), groups)
+    {
+        eyre::bail!(
+            "invalid mutually_exclusive_features for package `{package_name}`: include_features enables both `{}` and `{}` of group {} in every combination",
+            conflict.first,
+            conflict.second,
+            format_feature_group(conflict.group),
+        );
+    }
+
+    let varied = package
+        .features
         .keys()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
+        .filter(|feature| !included.contains(feature))
         .filter(|feature| !exclude_features.contains(*feature))
-        .filter(|feature| only_features.is_empty() || only_features.contains(*feature))
-        .collect::<BTreeSet<_>>();
-    let groups = mutually_exclusive_features
-        .iter()
-        .map(|group| {
-            group
-                .iter()
-                .filter_map(|feature| package_features.get_key_value(feature).map(|(key, _)| key))
-                .filter(|feature| features.contains(feature))
-                .collect::<BTreeSet<_>>()
+        .filter(|feature| {
+            config.only_features.is_empty() || config.only_features.contains(*feature)
         })
-        .collect::<Vec<_>>();
-    let unconstrained_features = features
-        .iter()
-        .copied()
-        .filter(|feature| groups.iter().all(|group| !group.contains(feature)))
         .collect::<BTreeSet<_>>();
-    let group_choices = mutually_exclusive_features
-        .iter()
-        .zip(&groups)
-        .map(|(raw_group, group)| {
-            // A *known* included member collapses the group even when universe
-            // filters drop it from the varied features: `include_features` are
-            // chained into every combination regardless of those filters, so
-            // any other member would immediately violate the group.
-            let forces_known_member = raw_group.iter().any(|feature| {
-                package_features.contains_key(feature) && include_features.contains(feature)
-            });
-            if forces_known_member {
-                vec![None]
-            } else {
-                std::iter::once(None)
-                    .chain(group.iter().copied().map(Some))
-                    .collect::<Vec<_>>()
+    let universes = if config.isolated_feature_sets.is_empty() {
+        vec![varied]
+    } else {
+        config
+            .isolated_feature_sets
+            .iter()
+            .map(|set| {
+                varied
+                    .iter()
+                    .copied()
+                    .filter(|feature| set.contains(*feature))
+                    .collect()
+            })
+            .collect()
+    };
+
+    let mut combinations = BTreeSet::new();
+    for universe in universes {
+        let mut rows = vec![included.clone()];
+        for feature in universe.iter().copied() {
+            if let Some(conflict) = GroupConflict::find(&implications.closure([feature]), groups) {
+                eyre::bail!(
+                    "invalid mutually_exclusive_features for package `{package_name}`: feature `{feature}` alone enables both `{}` and `{}` of group {}, so no combination could contain it; add it to exclude_features, and to include_feature_sets if it should still be checked",
+                    conflict.first,
+                    conflict.second,
+                    format_feature_group(conflict.group),
+                );
             }
-        })
-        .collect::<Vec<_>>();
 
-    let num_configurations =
-        checked_num_combinations(unconstrained_features.len()).and_then(|initial| {
-            group_choices.iter().try_fold(initial, |total, choices| {
-                total.checked_mul(u128::try_from(choices.len()).ok()?)
-            })
-        });
-    if num_configurations.is_none_or(|count| count > max_combinations) {
-        return Err(FeatureCombinationError::TooManyConfigurations {
-            package: package_name.to_string(),
-            num_features: features.len(),
-            num_configurations,
-            limit: max_combinations,
-        });
-    }
-
-    let mut combinations = unconstrained_features
-        .into_iter()
-        .powerset()
-        .map(|combination| combination.into_iter().collect::<BTreeSet<_>>())
-        .collect::<BTreeSet<_>>();
-    for choices in group_choices {
-        combinations = combinations
-            .into_iter()
-            .flat_map(|combination| {
-                choices.iter().map(move |choice| {
-                    let mut combination = combination.clone();
-                    if let Some(feature) = *choice {
-                        combination.insert(feature);
-                    }
-                    combination
+            // Checking pairs is enough: when a combination enables two members, either one of its
+            // features enables both, which is rejected above, or two of them enable one each.
+            let conflicting = included
+                .iter()
+                .chain(&universe)
+                .copied()
+                .filter(|other| {
+                    GroupConflict::find(&implications.closure([feature, *other]), groups).is_some()
                 })
-            })
-            .collect();
-    }
+                .collect::<BTreeSet<_>>();
+            let extended = rows
+                .iter()
+                .filter(|row| row.is_disjoint(&conflicting))
+                .cloned()
+                .update(|row| {
+                    row.insert(feature);
+                })
+                .collect::<Vec<_>>();
+            rows.extend(extended);
 
-    Ok(combinations
-        .into_iter()
-        .map(|combination| {
-            combination
-                .into_iter()
-                .chain(included.iter().copied())
-                .collect::<BTreeSet<_>>()
-        })
-        .collect())
+            if u128::try_from(combinations.len() + rows.len())? > max_combinations {
+                return Err(FeatureCombinationError::TooManyConfigurations {
+                    package: package_name.to_string(),
+                    num_features: universe.len(),
+                    num_configurations: None,
+                    limit: max_combinations,
+                }
+                .into());
+            }
+        }
+        combinations.extend(rows);
+    }
+    Ok(combinations)
 }
 
 /// Generates the **isolated** base [powerset](Itertools::powerset) of features.
@@ -649,6 +616,7 @@ fn generate_isolated_base_powerset<'a>(
 mod test {
     use super::FeatureCombinationError;
     use crate::config::{Config, ResolvedFeatures};
+    use crate::implication::FeatureImplications;
     use crate::package::Package as _;
     use crate::package::test::package_with_features;
     use color_eyre::eyre;
@@ -679,6 +647,7 @@ mod test {
             .iter()
             .flat_map(|group| group.iter().array_combinations::<2>())
             .collect::<Vec<_>>();
+        let implications = FeatureImplications::new(package);
         let mut combinations = features
             .into_iter()
             .powerset()
@@ -689,8 +658,9 @@ mod test {
                     .collect::<BTreeSet<_>>()
             })
             .filter(|combination| {
+                let enabled = implications.closure(combination.iter().copied());
                 forbidden_pairs.iter().all(|[left, right]| {
-                    !(combination.contains(left) && combination.contains(right))
+                    !(enabled.contains(left.as_str()) && enabled.contains(right.as_str()))
                 })
             })
             .filter(|combination| {
@@ -1034,20 +1004,71 @@ mod test {
     }
 
     #[test_util::test]
-    fn combinations_mutually_exclusive_use_named_features_not_implication_closures()
-    -> eyre::Result<()> {
-        let mut package = package_with_features(&["a", "b"])?;
-        package
-            .features
-            .insert("b".to_string(), vec!["a".to_string()]);
+    fn combinations_mutually_exclusive_follow_implications_in_isolated_sets() -> eyre::Result<()> {
+        let package = tls_client()?;
         let config = ResolvedFeatures {
-            mutually_exclusive_features: vec![HashSet::from(["a".to_string(), "b".to_string()])],
+            // `default` enables `rustls`, which the set itself does not list.
+            isolated_feature_sets: vec![group(&["default", "native-tls"])],
+            mutually_exclusive_features: vec![group(&["native-tls", "rustls"])],
             ..ResolvedFeatures::default()
         };
 
-        let want = vec![vec![], vec!["a"], vec!["b"]];
+        let want = vec![vec![], vec!["default"], vec!["native-tls"]];
         let have = package.feature_combinations(&config)?;
 
+        sim_assert_eq!(have: have, want: want);
+        Ok(())
+    }
+
+    #[test_util::test]
+    fn combinations_mutually_exclusive_reject_members_forced_through_implications()
+    -> eyre::Result<()> {
+        let package = tls_client()?;
+        let config = ResolvedFeatures {
+            mutually_exclusive_features: vec![group(&["native-tls", "rustls"])],
+            include_features: group(&["default", "native-tls"]),
+            ..ResolvedFeatures::default()
+        };
+
+        let err = package
+            .feature_combinations(&config)
+            .err()
+            .ok_or_eyre("pinning features that enable two members must not empty the matrix")?;
+        let message = err.to_string();
+
+        assert!(message.contains("include_features"), "{message}");
+        assert!(message.contains("`native-tls` and `rustls`"), "{message}");
+        Ok(())
+    }
+
+    /// A feature that enables two members by itself would silently lose all coverage.
+    #[test_util::test]
+    fn combinations_mutually_exclusive_reject_a_feature_no_row_could_contain() -> eyre::Result<()> {
+        let mut package = package_with_features(&["native-tls", "rustls"])?;
+        package.features.insert(
+            "full".to_string(),
+            vec!["native-tls".to_string(), "rustls".to_string()],
+        );
+        let config = ResolvedFeatures {
+            mutually_exclusive_features: vec![group(&["native-tls", "rustls"])],
+            ..ResolvedFeatures::default()
+        };
+
+        let err = package
+            .feature_combinations(&config)
+            .err()
+            .ok_or_eyre("`full` must not vanish from the matrix silently")?;
+        let message = err.to_string();
+        assert!(message.contains("`full` alone enables both"), "{message}");
+
+        // The settings the message names keep `full` checked on its own.
+        let config = ResolvedFeatures {
+            exclude_features: group(&["full"]),
+            include_feature_sets: vec![group(&["full"])],
+            ..config
+        };
+        let want = vec![vec![], vec!["full"], vec!["native-tls"], vec!["rustls"]];
+        let have = package.feature_combinations(&config)?;
         sim_assert_eq!(have: have, want: want);
         Ok(())
     }
@@ -1078,7 +1099,12 @@ mod test {
 
     #[test_util::test]
     fn mutually_exclusive_direct_generator_matches_pairwise_exclusion_oracle() -> eyre::Result<()> {
-        let package = package_with_features(&["a", "b", "c", "d", "e"])?;
+        let mut package = package_with_features(&["a", "b", "c", "d", "e"])?;
+        // `implies-a-c` reaches a member of each group in the last family.
+        package.features.insert(
+            "implies-a-c".to_string(),
+            vec!["a".to_string(), "c".to_string()],
+        );
         let group_families = [
             vec![],
             vec![HashSet::from(["a".to_string(), "b".to_string()])],
@@ -1169,11 +1195,31 @@ mod test {
         assert!(matches!(
             err.downcast_ref::<FeatureCombinationError>(),
             Some(FeatureCombinationError::TooManyConfigurations {
-                num_configurations: Some(16),
+                num_configurations: None,
                 limit: 15,
                 ..
             })
         ));
+        Ok(())
+    }
+
+    /// The limit counts neither a second member nor a feature that would imply one.
+    #[test_util::test]
+    fn mutually_exclusive_limit_ignores_members_an_included_feature_rules_out() -> eyre::Result<()>
+    {
+        let package = tls_client()?;
+        let config = ResolvedFeatures {
+            mutually_exclusive_features: vec![group(&["native-tls", "rustls"])],
+            include_features: group(&["default"]),
+            only_features: group(&["native-tls"]),
+            max_combinations: Some(1),
+            ..ResolvedFeatures::default()
+        };
+
+        let want = vec![vec!["default"]];
+        let have = package.feature_combinations(&config)?;
+
+        sim_assert_eq!(have: have, want: want);
         Ok(())
     }
 
@@ -1486,10 +1532,6 @@ mod test {
         let config = ResolvedFeatures {
             required_feature_groups: vec![backends.clone()],
             mutually_exclusive_features: vec![backends.clone()],
-            exclude_feature_sets: vec![
-                group(&["default", "native-tls"]),
-                group(&["native-tls", "rustls-webpki-roots"]),
-            ],
             ..ResolvedFeatures::default()
         };
 
@@ -1585,29 +1627,6 @@ mod test {
 
         assert_eq!(have.len(), 8);
         assert!(have.iter().any(|features| features == &["gpu"]));
-        Ok(())
-    }
-
-    /// Mutual exclusion matches the features a row names, while required groups follow
-    /// implications, so "exactly one" needs an `exclude_feature_sets` entry per implying feature.
-    #[test_util::test]
-    fn combinations_required_groups_do_not_extend_mutual_exclusion_to_implied_members()
-    -> eyre::Result<()> {
-        let package = tls_client()?;
-        let backends = group(&["native-tls", "rustls"]);
-        let config = ResolvedFeatures {
-            required_feature_groups: vec![backends.clone()],
-            mutually_exclusive_features: vec![backends],
-            ..ResolvedFeatures::default()
-        };
-
-        let have = package.feature_combinations(&config)?;
-
-        // `rustls-webpki-roots` implies `rustls`, yet still pairs with `native-tls`.
-        assert!(
-            have.iter()
-                .any(|features| features == &["native-tls", "rustls-webpki-roots"])
-        );
         Ok(())
     }
 
