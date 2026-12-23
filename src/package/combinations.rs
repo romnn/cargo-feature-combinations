@@ -18,13 +18,13 @@ pub enum FeatureCombinationError {
     /// The package's matrix has more combinations than this tool is willing to
     /// generate.
     #[error(
-        "too many configurations for package `{package}`: {} combinations of {num_features} feature(s) exceed the limit of {limit}",
+        "too many configurations for package `{package}`: {} combinations exceed the limit of {limit}",
         .num_configurations.map_or_else(|| format!("more than {limit}"), |v| v.to_string())
     )]
     TooManyConfigurations {
         /// Package name from Cargo metadata.
         package: String,
-        /// Number of features the combinations are made of.
+        /// Number of features the failing check considered.
         num_features: usize,
         /// Total number of combinations, if known.
         num_configurations: Option<u128>,
