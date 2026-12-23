@@ -188,7 +188,8 @@ const HELP_TEXT: &str = indoc! {r#"
     # unless one is already present there.
     #
     # Referencing an unknown feature here is an error. Options that exclude or
-    # restrict features are ignored for these sets.
+    # restrict features are ignored for these sets, and neither pruning nor
+    # `--maximal-features` drops them.
     include_feature_sets = [
         ["foo-a", "bar-a", "other-a"],
     ] # formerly "exact_combinations"

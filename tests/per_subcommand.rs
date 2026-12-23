@@ -106,6 +106,46 @@ fn subcommand_scoped_maximal_features_collapses_only_that_command() -> eyre::Res
 }
 
 #[test_util::test]
+fn maximal_features_keep_the_sets_that_are_listed() -> eyre::Result<()> {
+    for (lists, want) in [
+        (r#"include_feature_sets = [["a"]]"#, vec!["a", "a,b"]),
+        // An allowlist is the complete matrix, so nothing is listed beside it.
+        (
+            indoc! {r#"
+                allow_feature_sets = [["a"], ["a", "b"]]
+                include_feature_sets = [["a"]]
+            "#},
+            vec!["a,b"],
+        ),
+    ] {
+        let temp = single_crate(&formatdoc! {r#"
+            [package]
+            name = "solo"
+            version = "0.1.0"
+            edition = "2021"
+            [features]
+            a = []
+            b = []
+            [package.metadata.cargo-fc]
+            maximal_features = true
+            {lists}
+        "#})?;
+        let rows = matrix_rows_for_command(
+            &metadata(&temp)?,
+            Some("check"),
+            &HostEnv("host-triple"),
+            &mut PairEval::default(),
+        )?;
+        let have: Vec<_> = rows
+            .iter()
+            .filter_map(|row| row.get("features").and_then(|value| value.as_str()))
+            .collect();
+        assert_eq!(have, want, "{lists}");
+    }
+    Ok(())
+}
+
+#[test_util::test]
 fn subcommand_only_features_restricts_matrix_for_that_command() -> eyre::Result<()> {
     // `cargo fc test` runs a single, focused feature: only `core`.
     let temp = single_crate(indoc! {r#"

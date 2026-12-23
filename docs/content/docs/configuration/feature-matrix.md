@@ -191,7 +191,7 @@ exclude_feature_sets = [[]]
 
 ## `include_feature_sets`
 
-Always add these exact combinations to the final matrix, unless one is already present. Options that exclude or restrict features are not applied to these sets.
+Always add these exact combinations to the final matrix, unless one is already present. Options that exclude or restrict features are not applied to these sets, and neither [pruning](#automatic-pruning) nor [`--maximal-features`]({{< ref "../commands/running-commands.md#running-only-maximal-feature-sets" >}}) drops them.
 
 ```toml
 # The exact stack you ship — always kept in the matrix, even if other rules
@@ -288,7 +288,7 @@ Enabling a feature of an optional dependency counts too: Cargo turns on the depe
 
 {{< cargofile "pruning/crates/app" >}}
 
-Pruning is **on by default and needs no configuration** — whatever your features, the smaller equivalent combination is kept and the redundant supersets are dropped. `--show-pruned` reveals what was dropped and why (the `SKIP` rows are each equivalent to `[full]`):
+Pruning is **on by default and needs no configuration** — whatever your features, the smaller equivalent combination is kept and the redundant supersets are dropped. Sets listed in [`include_feature_sets`](#include_feature_sets) are always kept, and generated combinations equivalent to one are dropped instead. `--show-pruned` reveals what was dropped and why (the `SKIP` rows are each equivalent to `[full]`):
 
 {{< terminal "pruned" >}}
 

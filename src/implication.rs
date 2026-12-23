@@ -199,6 +199,7 @@ impl<'a> FeatureImplications<'a> {
 
 /// Apply pruning when the caller already resolved features and pruning flags.
 ///
+/// Sets listed in `include_feature_sets` are never pruned.
 /// Implications that hold only on some targets are left out.
 #[must_use]
 pub fn prune_with_resolved_features<'a>(
@@ -207,12 +208,15 @@ pub fn prune_with_resolved_features<'a>(
     config: &crate::config::ResolvedFeatures,
     no_prune: bool,
 ) -> PruneResult<'a> {
-    prune_with_implications(combos, &FeatureImplications::new(package), config, no_prune)
+    let listed = crate::package::listed_rows(package, config);
+    let implications = FeatureImplications::new(package);
+    prune_with_implications(combos, &implications, &listed, config, no_prune)
 }
 
 pub(crate) fn prune_with_implications<'a>(
     combos: Vec<Vec<&'a String>>,
     implications: &FeatureImplications<'a>,
+    listed: &BTreeSet<Vec<&'a String>>,
     config: &crate::config::ResolvedFeatures,
     no_prune: bool,
 ) -> PruneResult<'a> {
@@ -222,17 +226,18 @@ pub(crate) fn prune_with_implications<'a>(
             pruned: Vec::new(),
         };
     }
-    prune_implied_combinations(combos, implications)
+    prune_implied_combinations(combos, implications, listed)
 }
 
 /// Partition feature combinations into kept and pruned groups.
 ///
 /// Combinations with identical resolved feature sets are grouped together.
-/// From each group the smallest combination (fewest features, then
-/// lexicographic) is kept as the representative; the rest are pruned.
+/// From each group every `listed` combination is kept, or else the smallest one
+/// (fewest features, then lexicographic); the rest are pruned.
 fn prune_implied_combinations<'a>(
     combos: Vec<Vec<&'a String>>,
     implications: &FeatureImplications<'a>,
+    listed: &BTreeSet<Vec<&'a String>>,
 ) -> PruneResult<'a> {
     // Group combos by their resolved feature set — the full set of features
     // that Cargo would enable after applying all transitive implications.
@@ -247,24 +252,29 @@ fn prune_implied_combinations<'a>(
     let mut pruned = Vec::new();
 
     for (_resolved, mut group) in groups {
-        // Within each equivalence group, the smallest combo (fewest explicit
-        // features) is the canonical representative — it's the one that
-        // actually needs to be tested. Ties are broken lexicographically for
-        // deterministic output.
-        group.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+        // Listed combinations come first, then the smallest. Ties are broken
+        // lexicographically for deterministic output.
+        let rank = |combo: &Vec<&String>| (!listed.contains(combo), combo.len());
+        group.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
 
-        let representative = group.remove(0);
-        let representative_features: Vec<String> =
-            representative.iter().copied().cloned().collect();
+        let num_listed = group
+            .iter()
+            .take_while(|combo| listed.contains(*combo))
+            .count();
+        let redundant = group.split_off(num_listed.max(1));
+        let representative: Vec<String> = group
+            .first()
+            .into_iter()
+            .flatten()
+            .copied()
+            .cloned()
+            .collect();
+        pruned.extend(redundant.into_iter().map(|combo| PrunedCombination {
+            features: combo.into_iter().cloned().collect(),
+            equivalent_to: representative.clone(),
+        }));
 
-        for redundant in group {
-            pruned.push(PrunedCombination {
-                features: redundant.iter().copied().cloned().collect(),
-                equivalent_to: representative_features.clone(),
-            });
-        }
-
-        keep.push(representative);
+        keep.extend(group);
     }
 
     keep.sort();
@@ -312,7 +322,8 @@ mod test {
         };
         let resolved = ResolvedFeatures::from_config(&config);
         let combos = pkg.feature_combinations(&resolved)?;
-        let result = prune_implied_combinations(combos, &FeatureImplications::new(&pkg));
+        let result =
+            prune_implied_combinations(combos, &FeatureImplications::new(&pkg), &BTreeSet::new());
 
         let kept: Vec<Vec<String>> = result
             .keep
@@ -476,7 +487,11 @@ mod test {
     #[test_util::test]
     fn empty_features_no_pruning() -> eyre::Result<()> {
         let package = package_with(BTreeMap::new(), &[])?;
-        let result = prune_implied_combinations(Vec::new(), &FeatureImplications::new(&package));
+        let result = prune_implied_combinations(
+            Vec::new(),
+            &FeatureImplications::new(&package),
+            &BTreeSet::new(),
+        );
         sim_assert_eq!(result.keep.len(), 0);
         sim_assert_eq!(result.pruned.len(), 0);
         Ok(())

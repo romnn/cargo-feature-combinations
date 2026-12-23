@@ -133,10 +133,7 @@ pub fn matrix_rows_for_command(
         locking_flags: &[],
         toolchain: None,
     };
-    let mut plan_set =
+    let plan_set =
         build_execution_plans(&target_plans, FlagConfig::default(), &context, evaluator)?;
-    // Mirror production planning, which always runs the maximal-features pass
-    // after building execution plans.
-    cargo_feature_combinations::plan::maximal::maybe_retain_maximal_feature_sets(&mut plan_set);
     Ok(build_matrix_rows(&plan_set))
 }

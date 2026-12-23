@@ -357,6 +357,42 @@ fn target_specific_dependency_feature_prunes_nothing() -> eyre::Result<()> {
     Ok(())
 }
 
+/// The generated `[B]` is pruned in favor of the equivalent listed set, not the other way round.
+#[test_util::test]
+fn listed_set_is_kept_over_a_smaller_equivalent_one() -> eyre::Result<()> {
+    let result = run_prune_test(
+        indoc::indoc! {r#"
+            [features]
+            A = []
+            B = ["A"]
+        "#},
+        r#"include_feature_sets = [["A", "B"]]"#,
+    )?;
+
+    sim_assert_eq!(result.kept, vec![vs(&[]), vs(&["A"]), vs(&["A", "B"])]);
+    sim_assert_eq!(result.pruned, vec![(vs(&["B"]), vs(&["A", "B"]))]);
+    Ok(())
+}
+
+#[test_util::test]
+fn equivalent_listed_sets_are_all_kept() -> eyre::Result<()> {
+    let result = run_prune_test(
+        indoc::indoc! {r#"
+            [features]
+            A = []
+            B = ["A"]
+        "#},
+        r#"include_feature_sets = [["A", "B"], ["B"]]"#,
+    )?;
+
+    sim_assert_eq!(
+        result.kept,
+        vec![vs(&[]), vs(&["A"]), vs(&["A", "B"]), vs(&["B"])]
+    );
+    sim_assert_eq!(result.pruned, Vec::new());
+    Ok(())
+}
+
 #[test_util::test]
 fn diamond_graph() -> eyre::Result<()> {
     let result = run_prune_test(
