@@ -137,5 +137,7 @@ To install a fixed release instead, set `version` to its tag:
     version: v0.10.0
 ```
 
-Without `version`, an action pinned to a release tag installs that release. An action pinned to a
-commit installs the latest one, so set `version` there too.
+Without `version`, an action pinned to a release tag after `v0.10.0` installs that release, and one
+pinned to a commit installs the latest release. The action at `v0.10.0` and older tags ignores
+`version` and always installs the latest release, so use `@main` with `version` to install one of
+those releases.
