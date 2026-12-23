@@ -1,12 +1,14 @@
 //! Build resolved execution plans from target plans.
 
+use crate::cargo_command::{cargo_command, target_implications};
 use crate::cfg_eval::CfgEvaluator;
 use crate::config::{Chain, EnvValue, FlagConfig, ResolvedEnv, ResolvedFlags, WorkspaceConfig};
-use crate::implication::PrunedCombination;
-use crate::package::{Package, has_lib_target};
+use crate::implication::{PrunedCombination, prune_with_implications};
+use crate::package::{feature_combinations, has_lib_target};
 use crate::plan::targets::{TargetPlan, TargetPlans};
 use crate::print_warning;
 use crate::target::{EffectiveTarget, TargetSource, TargetTriple};
+use crate::toolchain::ToolchainOverride;
 use color_eyre::eyre;
 use std::collections::BTreeMap;
 
@@ -32,6 +34,10 @@ pub struct PlanBuildContext<'a> {
     pub host: Option<TargetTriple>,
     /// Whether these plans are for `cargo fc matrix`.
     pub matrix: bool,
+    /// `--locked`, `--offline`, and `--frozen` as given, for the Cargo calls planning makes.
+    pub locking_flags: &'a [String],
+    /// `+toolchain` override that applies to every Cargo call.
+    pub toolchain: Option<&'a ToolchainOverride>,
 }
 
 /// A resolved, owned execution plan for one concrete target.
@@ -91,41 +97,51 @@ pub struct ExecutionPlanSet<'a> {
 }
 
 impl ExecutionPlanSet<'_> {
-    /// The `--target <triple>` flags cargo-fc must inject for one invocation.
-    ///
-    /// An invocation that builds only the host target gets none: Cargo already
-    /// defaults to the host, and passing the flag anyway moves the build under
-    /// `target/<triple>/`, where an ordinary `cargo build` — which passes no
-    /// `--target` — cannot reuse any of it. Cargo also applies `build.rustflags`
-    /// to build scripts and proc macros only when no `--target` is given, so the
-    /// flag would additionally fingerprint those units differently from every
-    /// other build in the same directory.
-    ///
-    /// An aggregated invocation that mixes the host with cross targets keeps
-    /// every flag, including the host's: dropping one would silently narrow what
-    /// Cargo builds.
-    ///
-    /// `omit_host_target_flag = false` opts out, for a workspace that wants the
-    /// host row to build under `target/<triple>/` like every other configured
-    /// target — for uniform artifact paths, or to keep `build.rustflags` off
-    /// host units.
+    /// The `--target <triple>` flags cargo-fc must inject for one invocation of
+    /// this set, as [`inject_target_args`] decides.
     pub(crate) fn inject_target_args<'t>(
         &self,
         targets: impl IntoIterator<Item = &'t EffectiveTarget>,
         flags: ResolvedFlags,
     ) -> Vec<String> {
-        let triples: Vec<String> = targets
-            .into_iter()
-            .filter(|target| target.source.should_inject_target_arg())
-            .map(|target| target.triple.0.clone())
-            .collect();
-        if flags.inject_host_target_flag {
-            return triples;
-        }
-        match (triples.as_slice(), self.host.as_ref()) {
-            ([only], Some(host)) if only.as_str() == host.as_str() => Vec::new(),
-            _ => triples,
-        }
+        inject_target_args(self.host.as_ref(), targets, flags)
+    }
+}
+
+/// The `--target <triple>` flags cargo-fc must inject for one invocation.
+///
+/// An invocation that builds only the host target gets none: Cargo already
+/// defaults to the host, and passing the flag anyway moves the build under
+/// `target/<triple>/`, where an ordinary `cargo build` — which passes no
+/// `--target` — cannot reuse any of it. Cargo also applies `build.rustflags`
+/// to build scripts and proc macros only when no `--target` is given, so the
+/// flag would additionally fingerprint those units differently from every
+/// other build in the same directory.
+///
+/// An aggregated invocation that mixes the host with cross targets keeps
+/// every flag, including the host's: dropping one would silently narrow what
+/// Cargo builds.
+///
+/// `omit_host_target_flag = false` opts out, for a workspace that wants the
+/// host row to build under `target/<triple>/` like every other configured
+/// target — for uniform artifact paths, or to keep `build.rustflags` off
+/// host units.
+fn inject_target_args<'t>(
+    host: Option<&TargetTriple>,
+    targets: impl IntoIterator<Item = &'t EffectiveTarget>,
+    flags: ResolvedFlags,
+) -> Vec<String> {
+    let triples: Vec<String> = targets
+        .into_iter()
+        .filter(|target| target.source.should_inject_target_arg())
+        .map(|target| target.triple.0.clone())
+        .collect();
+    if flags.inject_host_target_flag {
+        return triples;
+    }
+    match (triples.as_slice(), host) {
+        ([only], Some(host)) if only.as_str() == host.as_str() => Vec::new(),
+        _ => triples,
     }
 }
 
@@ -267,10 +283,27 @@ fn resolve_package_execution_plan<'a>(
     let (combinations, pruned) = if packages_only {
         (Vec::new(), Vec::new())
     } else {
-        let all_combos = planned.package.feature_combinations(&resolved.features)?;
-        let prune_result = crate::implication::prune_with_resolved_features(
-            all_combos,
+        // The `--target` and locking flags this package-target's builds get. A CLI
+        // `--target` is forwarded to them rather than injected.
+        let targets = match planned.target.source {
+            TargetSource::Cli => vec![planned.target.triple.0.clone()],
+            _ => inject_target_args(context.host.as_ref(), [&planned.target], flags),
+        };
+        let cargo_args = targets
+            .into_iter()
+            .flat_map(|triple| ["--target".to_string(), triple])
+            .chain(context.locking_flags.iter().cloned())
+            .collect::<Vec<_>>();
+        let implications = target_implications(
             planned.package,
+            || cargo_command(None, context.toolchain, &resolved.env, flags),
+            &cargo_args,
+        )?;
+
+        let all_combos = feature_combinations(planned.package, &implications, &resolved.features)?;
+        let prune_result = prune_with_implications(
+            all_combos,
+            &implications,
             &resolved.features,
             flags.no_prune_implied,
         );
@@ -375,6 +408,8 @@ mod test {
             default_diagnostics_allowed: false,
             host: None,
             matrix: false,
+            locking_flags: &[],
+            toolchain: None,
         }
     }
 

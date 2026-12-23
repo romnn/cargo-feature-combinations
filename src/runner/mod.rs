@@ -12,11 +12,11 @@ use summary::{Summary, SummaryTarget, append_pruned_summaries, print_summary};
 
 use crate::cli::{CargoSubcommand, cargo_subcommand};
 use crate::config::{ResolvedEnv, ResolvedFlags};
-use crate::implication::PrunedCombination;
+use crate::implication::{PrunedCombination, implications_depend_on_target};
 use crate::invocation_args::{GeneratedArgPlacement, PreparedInvocationArgs};
 use crate::plan::execution::ExecutionPlanSet;
 use crate::target::{EffectiveTarget, TargetTriple};
-use crate::toolchain::{self, ToolchainOverride};
+use crate::toolchain::ToolchainOverride;
 use crate::{print_note, print_warning};
 
 use color_eyre::eyre;
@@ -207,17 +207,14 @@ pub(crate) fn resolve_execution_mode(
 /// fail while reading cargo's output.
 pub fn run_execution_plans(
     plan_set: &ExecutionPlanSet,
-    mut cargo_args: Vec<&str>,
+    cargo_args: Vec<&str>,
+    toolchain: Option<&ToolchainOverride>,
     mode: TargetExecutionMode,
     generated_arg_placement: GeneratedArgPlacement,
     workspace: &WorkspaceLocation<'_>,
 ) -> eyre::Result<ExitCode> {
     let start = Instant::now();
 
-    // Taken before the args are split, because a `+toolchain` reaching the child
-    // is a hard error there: `$CARGO` names a toolchain-pinned binary, and only
-    // rustup's proxy ever understands the token.
-    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
     let mut invocation_args = PreparedInvocationArgs::new(cargo_args, generated_arg_placement);
     if let Some(manifest_path) = workspace.manifest_path {
         invocation_args = invocation_args.with_wrapper_manifest_path(manifest_path);
@@ -251,7 +248,7 @@ pub fn run_execution_plans(
 
     let ctx = RunContext {
         invocation_args: &invocation_args,
-        toolchain: toolchain.as_ref(),
+        toolchain,
         workspace_root: workspace.root,
     };
 
@@ -468,6 +465,8 @@ fn aggregate_invocation_plans<'a>(
             if seen_packages.insert(id.clone()) {
                 package_order.push(pp.package);
             }
+            let only_target =
+                implications_depend_on_target(pp.package).then(|| pp.target.triple.clone());
             let entry = grouped.entry(id).or_default();
             for combo in &pp.combinations {
                 entry
@@ -476,6 +475,7 @@ fn aggregate_invocation_plans<'a>(
                         flags: pp.flags,
                         driver: pp.driver.clone(),
                         env: pp.env.clone(),
+                        only_target: only_target.clone(),
                     })
                     .or_default()
                     .push(pp.target.clone());
@@ -509,6 +509,10 @@ struct AggregateKey {
     flags: ResolvedFlags,
     driver: Option<String>,
     env: ResolvedEnv,
+    /// Set for a package whose feature implications depend on the target.
+    /// Cargo enables a target-specific dependency's feature for every target of an invocation,
+    /// so sharing one would build features that the plans for the other targets do not expect.
+    only_target: Option<TargetTriple>,
 }
 
 #[cfg(test)]
@@ -630,6 +634,55 @@ mod test {
                 ),
             ],
         );
+        Ok(())
+    }
+
+    /// Batched, Cargo would enable `foo` for both targets.
+    #[test_util::test]
+    fn aggregate_invocation_plans_split_targets_whose_implications_differ() -> eyre::Result<()> {
+        let mut package = package("a")?;
+        package.features = [
+            ("foo".to_string(), string_vec(&["dep:foo"])),
+            ("tls".to_string(), string_vec(&["foo/bar"])),
+        ]
+        .into();
+        package.dependencies = vec![serde_json::from_value(serde_json::json!({
+            "name": "foo",
+            "req": "*",
+            "kind": null,
+            "optional": true,
+            "uses_default_features": true,
+            "features": [],
+            "target": "cfg(windows)",
+        }))?];
+        let plan = |target: &str| ExecutionPlan {
+            target: TargetTriple(target.to_string()),
+            package_plans: vec![package_plan(
+                &package,
+                target,
+                vec![string_vec(&["tls"])],
+                ResolvedFlags::default(),
+            )],
+        };
+        let plan_set = ExecutionPlanSet {
+            plans: vec![plan("t1"), plan("t2")],
+            show_pruned: false,
+            show_target: true,
+            host: None,
+        };
+
+        let targets = aggregate_invocation_plans(&plan_set)
+            .into_iter()
+            .map(|invocation| {
+                invocation
+                    .targets
+                    .into_iter()
+                    .map(|target| target.triple.0)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+
+        sim_assert_eq!(targets, vec![string_vec(&["t1"]), string_vec(&["t2"])]);
         Ok(())
     }
 

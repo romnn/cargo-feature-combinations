@@ -9,6 +9,8 @@
 
 /// Resolve cargo command aliases from the `.cargo/config.toml` hierarchy.
 mod cargo_alias;
+/// The Cargo process every child of one package-target starts from.
+mod cargo_command;
 /// Evaluate Cargo-style `cfg(...)` expressions against a concrete target.
 pub mod cfg_eval;
 /// CLI argument parsing, options, and help text.
@@ -493,6 +495,8 @@ fn print_matrix_command(
         default_diagnostics_allowed: false,
         host,
         matrix: true,
+        locking_flags: &options.locking_flags,
+        toolchain: None,
     };
     let mut plan_set =
         plan::execution::build_execution_plans(target_plans, options.flags, &context, evaluator)?;
@@ -510,6 +514,12 @@ fn run_cargo_command(
     let options = dispatch.options;
     let default_diagnostics_allowed =
         cli::builtin_diagnostics_safe(dispatch.tokens.resolved.or(dispatch.tokens.raw));
+    // Taken off the forwarded args, because a `+toolchain` reaching the child is a
+    // hard error there: `$CARGO` names a toolchain-pinned binary, and only
+    // rustup's proxy ever understands the token.
+    let mut cargo_args = dispatch.cargo_args;
+    let toolchain_name = cli::rustup_toolchain(&cargo_args);
+    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
     let context = plan::execution::PlanBuildContext {
         workspace_config: dispatch.workspace_config,
         raw_command: dispatch.tokens.raw,
@@ -520,6 +530,8 @@ fn run_cargo_command(
         default_diagnostics_allowed,
         host,
         matrix: false,
+        locking_flags: &options.locking_flags,
+        toolchain: toolchain.as_ref(),
     };
     let mut plan_set = plan::execution::build_execution_plans(
         dispatch.target_plans,
@@ -529,12 +541,9 @@ fn run_cargo_command(
     )?;
     plan::maximal::maybe_retain_maximal_feature_sets(&mut plan_set);
     driver::finalize_plan_drivers(&mut plan_set)?;
-    maybe_install_missing_targets(&plan_set, &dispatch.cargo_args)?;
-    let mode = runner::resolve_execution_mode(
-        &dispatch.cargo_args,
-        &plan_set,
-        dispatch.generated_arg_placement,
-    );
+    maybe_install_missing_targets(&plan_set, toolchain_name)?;
+    let mode =
+        runner::resolve_execution_mode(&cargo_args, &plan_set, dispatch.generated_arg_placement);
     hints::warn_ignored_diagnostics_config(
         options,
         dispatch.tokens.raw,
@@ -544,7 +553,8 @@ fn run_cargo_command(
     );
     runner::run_execution_plans(
         &plan_set,
-        dispatch.cargo_args,
+        cargo_args,
+        toolchain.as_ref(),
         mode,
         dispatch.generated_arg_placement,
         &runner::WorkspaceLocation {
@@ -641,15 +651,14 @@ fn select_candidate_packages<'a>(
 
 fn maybe_install_missing_targets(
     plan_set: &plan::execution::ExecutionPlanSet<'_>,
-    cargo_args: &[&str],
+    toolchain: Option<String>,
 ) -> eyre::Result<()> {
     if plan_set.plans.iter().any(|plan| {
         plan.package_plans
             .iter()
             .any(|package_plan| package_plan.flags.install_missing_targets)
     }) {
-        let installer =
-            target_install::RustupTargetInstaller::new(cli::rustup_toolchain(cargo_args));
+        let installer = target_install::RustupTargetInstaller::new(toolchain);
         target_install::ensure_missing_targets_installed(plan_set, &installer)?;
     }
     Ok(())

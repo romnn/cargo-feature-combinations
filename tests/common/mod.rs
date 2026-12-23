@@ -130,6 +130,8 @@ pub fn matrix_rows_for_command(
         default_diagnostics_allowed: false,
         host: None,
         matrix: true,
+        locking_flags: &[],
+        toolchain: None,
     };
     let mut plan_set =
         build_execution_plans(&target_plans, FlagConfig::default(), &context, evaluator)?;

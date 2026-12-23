@@ -69,6 +69,8 @@ fn drivers_by_target(
         default_diagnostics_allowed: false,
         host: None,
         matrix: false,
+        locking_flags: &[],
+        toolchain: None,
     };
     let plan_set =
         build_execution_plans(&target_plans, FlagConfig::default(), &context, evaluator)?;

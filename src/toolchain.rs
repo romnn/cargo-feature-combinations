@@ -75,7 +75,7 @@ impl ToolchainResolver for RustupToolchainResolver {
 
 /// A `+toolchain` override cargo-fc consumed from the forwarded Cargo args.
 #[derive(Debug, Clone)]
-pub(crate) struct ToolchainOverride {
+pub struct ToolchainOverride {
     name: String,
     cargo: PathBuf,
 }

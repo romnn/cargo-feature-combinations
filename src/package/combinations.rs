@@ -33,15 +33,17 @@ pub enum FeatureCombinationError {
     },
 }
 
-/// Compute all feature combinations for `package` under the resolved config.
+/// Compute all feature combinations for `package` under the resolved config, with feature
+/// groups applied through `implications`.
 ///
 /// Backs [`crate::package::Package::feature_combinations`]; see the trait
 /// method for the caller-facing contract.
-pub(super) fn feature_combinations<'a>(
+pub(crate) fn feature_combinations<'a>(
     package: &'a cargo_metadata::Package,
+    implications: &FeatureImplications<'a>,
     config: &ResolvedFeatures,
 ) -> eyre::Result<Vec<Vec<&'a String>>> {
-    let combinations = build_matrix(package, config)?;
+    let combinations = build_matrix(package, implications, config)?;
 
     // The generators refuse to build an oversized powerset, but rows also come from
     // `allow_feature_sets` and `include_feature_sets`, so the finished matrix is counted too.
@@ -67,6 +69,7 @@ fn combination_limit(config: &ResolvedFeatures) -> u128 {
 
 fn build_matrix<'a>(
     package: &'a cargo_metadata::Package,
+    implications: &FeatureImplications<'a>,
     config: &ResolvedFeatures,
 ) -> eyre::Result<Vec<Vec<&'a String>>> {
     // Short-circuit: if an explicit allowlist of feature sets is configured,
@@ -115,7 +118,8 @@ fn build_matrix<'a>(
     // Generate the base powerset from
     // - all features
     // - or from isolated sets, minus excluded features
-    let base_powerset = generate_base_powerset(package, &effective_exclude_features, config)?;
+    let base_powerset =
+        generate_base_powerset(package, implications, &effective_exclude_features, config)?;
 
     // Filter out feature sets that contain skip sets
     let mut filtered_powerset = base_powerset
@@ -144,7 +148,7 @@ fn build_matrix<'a>(
     let generated_powerset = filtered_powerset.clone();
     retain_required_feature_groups(
         &mut filtered_powerset,
-        package,
+        implications,
         &config.required_feature_groups,
     );
 
@@ -177,7 +181,8 @@ fn build_matrix<'a>(
         && !config.required_feature_groups.is_empty()
     {
         return Err(required_feature_groups_removed_every_row(
-            package,
+            &package.name,
+            implications,
             &config.required_feature_groups,
             &generated_powerset,
         ));
@@ -299,13 +304,12 @@ fn selected_members<'a>(
 /// `[native-tls, rustls]`.
 fn retain_required_feature_groups<'a>(
     combinations: &mut BTreeSet<BTreeSet<&'a String>>,
-    package: &'a cargo_metadata::Package,
+    implications: &FeatureImplications<'a>,
     groups: &[HashSet<String>],
 ) {
     if groups.is_empty() {
         return;
     }
-    let implications = FeatureImplications::new(package);
     combinations.retain(|combination| {
         let closure = implications.closure(combination.iter().copied());
         groups.iter().all(|group| enables_member(&closure, group))
@@ -323,12 +327,11 @@ fn enables_member(closure: &BTreeSet<&str>, group: &HashSet<String>) -> bool {
 /// An empty matrix would pass without running anything, which is almost always a group whose
 /// members other settings exclude, so it is an error rather than a silent loss of coverage.
 fn required_feature_groups_removed_every_row(
-    package: &cargo_metadata::Package,
+    package_name: &str,
+    implications: &FeatureImplications<'_>,
     groups: &[HashSet<String>],
     generated: &BTreeSet<BTreeSet<&String>>,
 ) -> eyre::Report {
-    let package_name = &package.name;
-    let implications = FeatureImplications::new(package);
     let closures = generated
         .iter()
         .map(|combination| implications.closure(combination.iter().copied()))
@@ -366,6 +369,7 @@ fn checked_num_combinations(num_features: usize) -> Option<u128> {
 
 fn generate_base_powerset<'a>(
     package: &'a cargo_metadata::Package,
+    implications: &FeatureImplications<'a>,
     effective_exclude_features: &HashSet<String>,
     config: &ResolvedFeatures,
 ) -> eyre::Result<BTreeSet<BTreeSet<&'a String>>> {
@@ -373,6 +377,7 @@ fn generate_base_powerset<'a>(
     if !config.mutually_exclusive_features.is_empty() {
         return generate_mutually_exclusive_combinations(
             package,
+            implications,
             effective_exclude_features,
             config,
             max_combinations,
@@ -479,6 +484,7 @@ fn generate_global_base_powerset<'a>(
 /// Conflicting combinations are never built, so `max_combinations` counts only the others.
 fn generate_mutually_exclusive_combinations<'a>(
     package: &'a cargo_metadata::Package,
+    implications: &FeatureImplications<'a>,
     exclude_features: &HashSet<String>,
     config: &ResolvedFeatures,
     max_combinations: u128,
@@ -491,7 +497,6 @@ fn generate_mutually_exclusive_combinations<'a>(
     }
 
     let package_name = &package.name;
-    let implications = FeatureImplications::new(package);
     let group_of = config
         .mutually_exclusive_features
         .iter()

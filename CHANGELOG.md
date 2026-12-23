@@ -26,6 +26,12 @@
   `FeatureMatrixPatch::max_combinations` is now a `u64`.
 - `max_combinations` also limits matrices built from `allow_feature_sets` and
   `include_feature_sets`, which used to exceed it without an error (#51).
+- Pruning, `mutually_exclusive_features` and `required_feature_groups` now
+  follow a feature such as `tls = ["foo/bar"]` when `foo` is an optional
+  dependency declared only for some targets. On those targets Cargo enables the
+  `foo` feature too, which `cargo fc` used to miss. `--aggregate-targets` no
+  longer batches the targets of such a package, since Cargo would enable `foo`
+  for all of them (#50).
 
 ## [0.10.0]
 
