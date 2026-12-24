@@ -246,7 +246,8 @@ fn enter_directory(options: &Options) -> eyre::Result<PathBuf> {
     Ok(std::env::current_dir()?)
 }
 
-/// Applies what cargo-fc acts on itself from the body of an alias, as if it had been typed.
+/// Applies what cargo-fc acts on itself from the body of an alias, as if it had been typed, and
+/// makes the manifest path absolute.
 fn apply_alias_flags(
     prepared: &mut PreparedCargoCommand,
     options: &mut Options,
@@ -257,6 +258,11 @@ fn apply_alias_flags(
     // The package selection of a wrapper alias selects the wrapper.
     if prepared.generated_arg_placement == GeneratedArgPlacement::CargoCommand {
         prepared.args = cli::take_package_selection(&prepared.args, options)?;
+    }
+    if let Some(manifest_path) = &mut options.manifest_path {
+        *manifest_path = manifest_path
+            .canonicalize()
+            .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))?;
     }
     Ok(())
 }
@@ -281,9 +287,6 @@ fn load_metadata(
 ) -> eyre::Result<cargo_metadata::Metadata> {
     let mut cmd = cargo_metadata::MetadataCommand::new();
     if let Some(manifest_path) = &options.manifest_path {
-        let manifest_path = manifest_path
-            .canonicalize()
-            .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))?;
         cmd.manifest_path(manifest_path);
     }
     // Metadata discovery resolves dependencies and may update Cargo.lock, so

@@ -305,7 +305,7 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
     Ok((options, forwarded))
 }
 
-/// Takes the package selection out of the command line an alias expands to.
+/// Takes the package selection out of the command line Cargo would get.
 ///
 /// Every row selects its one package itself, so a selection left in the
 /// arguments would make the row build something else than it reports.
@@ -313,6 +313,9 @@ pub(crate) fn take_package_selection(
     args: &[String],
     options: &mut Options,
 ) -> eyre::Result<Vec<String>> {
+    // Cargo's older name for `--workspace` means something else to `cargo tree`.
+    let all_is_workspace = cargo_subcommand_token(args)
+        .is_some_and(|command| builtin_canonical_command(&command).is_some());
     let mut rest = Vec::with_capacity(args.len());
     let mut index = 0usize;
     while let Some(arg) = args.get(index) {
@@ -322,6 +325,9 @@ pub(crate) fn take_package_selection(
         }
         if let Some(consumed) = consume_package_selection(args, index, options)? {
             index += consumed;
+        } else if arg == "--all" && all_is_workspace {
+            options.workspace = true;
+            index += 1;
         } else {
             rest.push(arg.clone());
             index += 1;
@@ -361,7 +367,10 @@ fn consume_package_selection(
     if let Some(value) = arg.strip_prefix("-p")
         && !value.is_empty()
     {
-        insert_trimmed(&mut options.packages, value);
+        insert_trimmed(
+            &mut options.packages,
+            value.strip_prefix('=').unwrap_or(value),
+        );
         return Ok(Some(1));
     }
 
@@ -379,9 +388,8 @@ fn consume_package_selection(
         return Ok(Some(2));
     }
 
-    // `--all` is Cargo's older name for the same flag.
     let (flag, value) = split_inline_value(arg);
-    if matches!(flag, "--workspace" | "--all") {
+    if flag == "--workspace" {
         if value.is_some() {
             eyre::bail!("{flag} does not accept a value");
         }

@@ -33,7 +33,8 @@ fn fixture() -> eyre::Result<TempDir> {
     }
     temp.child("ws/.cargo/config.toml").write_str(indoc! {r#"
         [alias]
-        ck-app = "check -p app"
+        ck-app = "check -p=app"
+        ck-old = "check --all --manifest-path Cargo.toml"
         ck-rest = "check --workspace --exclude web"
         ck-root = "check --manifest-path Cargo.toml"
         lint = "run -p app -- lint"
@@ -84,8 +85,8 @@ fn selection_is_read_from_the_command_line_and_from_aliases() -> eyre::Result<()
         ("ws", &[][..], &all[..]),
         ("", &manifest, &["root"]),
         ("", &[&manifest[..], &["--workspace"]].concat(), &all),
-        ("", &[&manifest[..], &["--all"]].concat(), &all),
         ("ws", &["ck-app"], &["app"]),
+        ("ws", &["ck-old"], &all),
         ("ws", &["ck-rest"], &["app", "root"]),
         ("ws", &["ck-root"], &["root"]),
         ("ws", &["ck-root", "--workspace"], &all),
@@ -113,8 +114,14 @@ fn features_apply_under_the_first_resolver() -> eyre::Result<()> {
 
         [features]
         a = []
+
+        [package.metadata.cargo-fc]
+        no_empty_feature_set = true
     "#})?;
-    temp.child("src/lib.rs").write_str("")?;
+    temp.child("src/lib.rs").write_str(indoc! {r#"
+        #[cfg(not(feature = "a"))]
+        compile_error!("needs `a`");
+    "#})?;
 
     let output = cargo_fc(temp.path(), &["check"])?;
 
@@ -136,7 +143,7 @@ fn every_kind_of_library_is_a_lib_target() -> eyre::Result<()> {
     "#})?;
     for (name, source, lib) in [
         ("bin", "main.rs", ""),
-        ("ffi", "lib.rs", r#"lib.crate-type = ["cdylib", "rlib"]"#),
+        ("ffi", "lib.rs", r#"lib.crate-type = ["cdylib"]"#),
         ("macros", "lib.rs", "lib.proc-macro = true"),
         ("plain", "lib.rs", ""),
     ] {
