@@ -36,7 +36,7 @@ The three states:
 | Value | Meaning |
 |---|---|
 | key missing | inherit the workspace target list |
-| `targets = []` | opt out of the workspace list; use the single effective target |
+| `targets = []` | opt out of the workspace list; build what Cargo builds by default |
 | `targets = ["…"]` | this package's own list (overrides, does not merge) |
 
 A package-level `targets` key is a capability statement, not just a sweep default: it also filters an explicit `--target <triple>`. A package whose own list does not admit the requested triple is skipped with a warning — for `targets = []`, any triple Cargo would not build for by default — so running one configured target at a time keeps the same package coverage as the full sweep. To deliberately override, combine `--target` with `--no-targets`.
@@ -56,10 +56,10 @@ For a command that supports targets, each package's target is resolved as:
 If `build.target` is a list, each of its targets gets its own row. With `--no-targets`, or for a command that takes no `--target`, Cargo builds the whole list at once and the plan follows its first target. `cargo fc` does not follow `include` in a Cargo config file.
 
 > [!WARNING]
-> **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To run a single target for one invocation, pass either flag:
+> **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To change that for one invocation, pass either flag:
 >
 > - **`--target <triple>`** replaces the workspace list, honoring package-level `targets` constraints.
-> - **`--no-targets`** ignores configured lists and falls back to Cargo's default single target.
+> - **`--no-targets`** ignores configured lists and falls back to what Cargo builds by default.
 >
 > Combining both ignores package-level constraints too, forcing every selected package onto the explicit target.
 
