@@ -10,15 +10,10 @@
 //! subcommand visible to both, so `cargo fc lint` behaves like `cargo fc clippy`
 //! by default.
 
+use crate::cargo_config::{CargoConfig, StringList};
 use crate::cli;
 use crate::config::ResolvedEnv;
-use crate::print_warning;
 use color_eyre::eyre;
-use serde::Deserialize;
-use std::cell::LazyCell;
-use std::collections::BTreeMap;
-use std::io;
-use std::path::{Path, PathBuf};
 
 pub(crate) struct AliasExpansion {
     pub(crate) args: Vec<String>,
@@ -30,6 +25,8 @@ pub(crate) struct AliasExpansion {
     /// The lockfile flags Cargo gets once every alias is expanded, also an alias
     /// left for Cargo to expand.
     pub(crate) locking_flags: Vec<String>,
+    /// The values of the `--config` flags that configure the builds of that same command line.
+    pub(crate) config_args: Vec<String>,
 }
 
 /// The command line at one step of alias expansion.
@@ -46,30 +43,6 @@ struct CommandLine {
     command: Vec<String>,
     /// Whether an alias body contributed a `--`.
     alias_provided_double_dash: bool,
-}
-
-#[derive(Debug, Deserialize)]
-struct CargoConfig {
-    #[serde(default)]
-    alias: BTreeMap<String, AliasValue>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
-enum AliasValue {
-    List(Vec<String>),
-    Str(String),
-}
-
-impl AliasValue {
-    /// Splits a string alias on whitespace without shell quoting, as Cargo does,
-    /// so `cargo fc <alias>` runs exactly the argv `cargo <alias>` would.
-    fn into_tokens(self) -> Vec<String> {
-        match self {
-            AliasValue::List(list) => list,
-            AliasValue::Str(s) => s.split_whitespace().map(str::to_owned).collect(),
-        }
-    }
 }
 
 /// Built-in cargo subcommands that an alias can never shadow — cargo always
@@ -131,12 +104,11 @@ fn is_shadowable_builtin(token: &str) -> bool {
     matches!(token, "b" | "c" | "d" | "r" | "t" | "rm" | "clippy")
 }
 
-/// Expand a leading cargo command alias in `args` the way Cargo would when run
-/// from `cwd`.
+/// Expand a leading cargo command alias in `args` the way Cargo would with
+/// `config`.
 ///
 /// A `CARGO_ALIAS_<NAME>` environment variable, as `env` resolves it, wins over
-/// the `[alias]` tables of the cargo config hierarchy Cargo discovers from that
-/// directory.
+/// the `[alias]` table of the config.
 ///
 /// Expansion is iterative, since an alias may name another alias.
 ///
@@ -146,10 +118,10 @@ fn is_shadowable_builtin(token: &str) -> bool {
 /// through a chain.
 pub(crate) fn expand_aliases_with_info(
     args: Vec<String>,
-    cwd: &Path,
+    config: &CargoConfig,
     env: &ResolvedEnv,
 ) -> eyre::Result<AliasExpansion> {
-    expand_aliases_with_env(args, cwd, |key| {
+    expand_aliases_with_env(args, config, |key| {
         env.effective_var(key)
             .and_then(|value| value.into_string().ok())
     })
@@ -157,16 +129,13 @@ pub(crate) fn expand_aliases_with_info(
 
 fn expand_aliases_with_env(
     mut args: Vec<String>,
-    cwd: &Path,
+    config: &CargoConfig,
     env_var: impl Fn(&str) -> Option<String>,
 ) -> eyre::Result<AliasExpansion> {
-    // A built-in command needs no alias, so the config files are read only for
-    // another name.
-    let file_aliases = LazyCell::new(|| load_aliases(cwd));
     // An empty alias (`x = ""` / `x = []`) cannot stand in for the command, so
     // its name stays.
     let alias = |name: &str| {
-        resolve_alias(name, file_aliases.get(name), &env_var).filter(|body| !body.is_empty())
+        resolve_alias(name, config.alias(name), &env_var).filter(|body| !body.is_empty())
     };
 
     let command = cli::subcommand_token_index(&args).unwrap_or(args.len());
@@ -213,14 +182,14 @@ fn expand_aliases_with_env(
     }
 
     // Cargo runs this line, also when cargo-fc hands it a shadowed alias instead.
-    let locking_flags = line
-        .leading
+    let cargo_line = [line.leading.as_slice(), &line.command].concat();
+    let locking_flags = cargo_line
         .iter()
-        .chain(&line.command)
         .take_while(|arg| *arg != "--")
         .filter(|arg| cli::is_locking_flag(arg))
         .cloned()
         .collect();
+    let config_args = config_args(&cargo_line);
 
     // A shadowed built-in keeps its built-in meaning unless its alias resolves
     // to a command cargo-fc plans for, so `t = "nextest run"` still plans as
@@ -235,108 +204,58 @@ fn expand_aliases_with_env(
         args: [line.leading, line.command].concat(),
         alias_provided_double_dash: line.alias_provided_double_dash,
         locking_flags,
+        config_args,
     })
 }
 
-/// Combine an alias's config-file value with its `CARGO_ALIAS_<NAME>`
-/// override, which Cargo derives from the config key `alias.<name>`.
+/// The values of the `--config` flags that configure the builds of the command line Cargo runs.
 ///
-/// Like Cargo, the environment replaces a string alias but extends an array
-/// alias with its whitespace-separated tokens.
+/// Which of them count depends on the program that builds for the command.
+fn config_args(line: &[String]) -> Vec<String> {
+    let command = cli::subcommand_token_index(line).unwrap_or(line.len());
+    let (front, behind) = line.split_at(command);
+    let front = config_values(front);
+    let name = behind.first().map(String::as_str);
+    let behind = config_values(behind);
+    match name {
+        None => front,
+        // For a command of its own, Cargo drops the flags in front once there is one behind.
+        Some(name) if is_builtin(name) && behind.is_empty() => front,
+        Some(name) if is_builtin(name) => behind,
+        // These start a Cargo that gets the flags behind them, but not those in front.
+        Some("clippy" | "nextest") => behind,
+        // A short form is an alias to Cargo, which keeps the flags in front of one.
+        Some(name) if is_shadowable_builtin(name) => [front, behind].concat(),
+        // For any other external command, the flag may be its own, as it is for `deny`.
+        Some(_) => Vec::new(),
+    }
+}
+
+/// The values of the `--config` flags in `args`, which end at `--`.
+fn config_values(args: &[String]) -> Vec<String> {
+    let mut args = args.iter().take_while(|arg| *arg != "--");
+    let mut values = Vec::new();
+    while let Some(arg) = args.next() {
+        if arg == "--config" {
+            values.extend(args.next().cloned());
+        } else if let Some(value) = arg.strip_prefix("--config=") {
+            values.push(value.to_string());
+        }
+    }
+    values
+}
+
+/// Combine what the config files say of an alias with its `CARGO_ALIAS_<NAME>`
+/// variable, which Cargo derives from the config key `alias.<name>`.
 fn resolve_alias(
     name: &str,
-    file_value: Option<&AliasValue>,
+    files: impl Iterator<Item = StringList>,
     env_var: impl Fn(&str) -> Option<String>,
 ) -> Option<Vec<String>> {
     let key = format!("CARGO_ALIAS_{}", name.to_uppercase().replace('-', "_"));
-    let env_value = env_var(&key).map(AliasValue::Str);
-    match (file_value.cloned(), env_value) {
-        (Some(AliasValue::List(mut list)), Some(env_value)) => {
-            list.extend(env_value.into_tokens());
-            Some(list)
-        }
-        (_, Some(env_value)) => Some(env_value.into_tokens()),
-        (file_value, None) => file_value.map(AliasValue::into_tokens),
-    }
-}
-
-/// Merge the `[alias]` tables across the cargo config hierarchy, as Cargo
-/// merges its config.
-///
-/// A config nearer `cwd` replaces a string alias, but an array alias defined at
-/// several levels is joined with the nearer elements last.
-fn load_aliases(cwd: &Path) -> BTreeMap<String, AliasValue> {
-    let mut aliases: BTreeMap<String, AliasValue> = BTreeMap::new();
-    for path in config_paths(cwd) {
-        let contents = match std::fs::read_to_string(&path) {
-            Ok(contents) => contents,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
-            Err(err) => {
-                print_warning!(
-                    "failed to read cargo alias config {}: {err}",
-                    path.display()
-                );
-                continue;
-            }
-        };
-        let config = match toml::from_str::<CargoConfig>(&contents) {
-            Ok(config) => config,
-            Err(err) => {
-                print_warning!(
-                    "failed to parse cargo alias config {}: {err}",
-                    path.display()
-                );
-                continue;
-            }
-        };
-        for (name, value) in config.alias {
-            match (aliases.get_mut(&name), value) {
-                (Some(AliasValue::List(farther)), AliasValue::List(nearer)) => {
-                    farther.extend(nearer);
-                }
-                (_, value) => {
-                    aliases.insert(name, value);
-                }
-            }
-        }
-    }
-    aliases
-}
-
-/// Cargo config files from lowest to highest precedence, mirroring Cargo's
-/// discovery from `cwd`.
-///
-/// Every ancestor of `cwd` contributes its `.cargo` directory from the
-/// filesystem root down, so the nearest config wins.
-/// `$CARGO_HOME` comes first unless it already is one of those directories, in
-/// which case it keeps its ancestor position.
-fn config_paths(cwd: &Path) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = cwd.ancestors().map(|dir| dir.join(".cargo")).collect();
-    dirs.reverse();
-    if let Some(home) = cargo_home()
-        && !dirs.contains(&home)
-    {
-        dirs.insert(0, home);
-    }
-    dirs.iter().filter_map(|dir| config_file(dir)).collect()
-}
-
-/// The config file Cargo reads in `dir`: the legacy extensionless `config`
-/// wins over `config.toml` when both exist.
-fn config_file(dir: &Path) -> Option<PathBuf> {
-    ["config", "config.toml"]
-        .into_iter()
-        .map(|name| dir.join(name))
-        .find(|path| path.exists())
-}
-
-fn cargo_home() -> Option<PathBuf> {
-    if let Some(home) = std::env::var_os("CARGO_HOME") {
-        return Some(PathBuf::from(home));
-    }
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|home| PathBuf::from(home).join(".cargo"))
+    // cargo-fc reads no alias from a `--config` argument.
+    let alias = StringList::resolve(files, std::iter::empty(), env_var(&key))?;
+    Some(alias.value.into_tokens())
 }
 
 #[cfg(test)]
@@ -346,6 +265,7 @@ mod tests {
     use assert_fs::prelude::*;
     use color_eyre::eyre;
     use indoc::indoc;
+    use std::path::Path;
 
     fn write(dir: &TempDir, body: &str) -> eyre::Result<()> {
         dir.child(".cargo").create_dir_all()?;
@@ -354,7 +274,7 @@ mod tests {
     }
 
     fn expand_aliases(args: Vec<String>, cwd: &Path) -> Vec<String> {
-        expand_aliases_with_env(args, cwd, |_| None)
+        expand_aliases_with_env(args, &CargoConfig::load(cwd), |_| None)
             .expect("alias expansion without cycles")
             .args
     }
@@ -485,7 +405,7 @@ mod tests {
 
         let wrapper = expand_aliases_with_info(
             vec!["wrapper".to_string()],
-            tmp.path(),
+            &CargoConfig::load(tmp.path()),
             &ResolvedEnv::default(),
         )?;
         let serve = expand_aliases_with_info(
@@ -494,7 +414,7 @@ mod tests {
                 "--".to_string(),
                 "program-arg".to_string(),
             ],
-            tmp.path(),
+            &CargoConfig::load(tmp.path()),
             &ResolvedEnv::default(),
         )?;
 
@@ -643,7 +563,8 @@ mod tests {
         ] {
             let typed = case.typed.iter().map(ToString::to_string).collect();
 
-            let expansion = expand_aliases_with_env(typed, tmp.path(), |_| None)?;
+            let expansion =
+                expand_aliases_with_env(typed, &CargoConfig::load(tmp.path()), |_| None)?;
 
             assert_eq!(expansion.args, case.args, "{:?}", case.typed);
             assert_eq!(
@@ -651,6 +572,95 @@ mod tests {
                 "{:?}",
                 case.typed
             );
+        }
+        Ok(())
+    }
+
+    /// The plan follows the `--config` flags that configure the builds, on the line Cargo runs.
+    #[test_util::test]
+    fn config_args_are_the_flags_the_builds_get() -> eyre::Result<()> {
+        struct Case {
+            typed: &'static str,
+            config_args: &'static [&'static str],
+        }
+
+        let tmp = TempDir::new()?;
+        write(
+            &tmp,
+            indoc! {r#"
+                [alias]
+                ci = "--config ci.toml check"
+                nightly-ci = "--config nightly.toml ci"
+                t = "nextest run"
+            "#},
+        )?;
+
+        for case in [
+            // In front of a command of Cargo's own, in both spellings, or with no command.
+            Case {
+                typed: "--config a.toml --config=b.toml check",
+                config_args: &["a.toml", "b.toml"],
+            },
+            Case {
+                typed: "--config a.toml",
+                config_args: &["a.toml"],
+            },
+            // Behind one, also one cargo-fc has no policy for.
+            Case {
+                typed: "bench --config a.toml --config=b.toml",
+                config_args: &["a.toml", "b.toml"],
+            },
+            // Cargo drops those in front once there is one behind.
+            Case {
+                typed: "--config a.toml rustc --config b.toml",
+                config_args: &["b.toml"],
+            },
+            // Behind `--`, the flag is the program's.
+            Case {
+                typed: "--config a.toml run -- --config program.toml",
+                config_args: &["a.toml"],
+            },
+            // A short form is an alias to Cargo, which keeps those in front of one.
+            Case {
+                typed: "--config a.toml b --config b.toml",
+                config_args: &["a.toml", "b.toml"],
+            },
+            // `clippy` passes on those behind it, up to `--`, and keeps Cargo's own from the
+            // builds.
+            Case {
+                typed: "--config a.toml clippy",
+                config_args: &[],
+            },
+            Case {
+                typed: "--config a.toml clippy --config b.toml -- --config clippy.toml",
+                config_args: &["b.toml"],
+            },
+            // Any other external command has a `--config` of its own.
+            Case {
+                typed: "--config a.toml deny --config deny.toml",
+                config_args: &[],
+            },
+            // `nextest` does the same as `clippy`, here behind a shadowed short form.
+            Case {
+                typed: "--config a.toml t --config b.toml",
+                config_args: &["b.toml"],
+            },
+            // An alias cargo-fc expands leaves the last alias's flags in front of the command.
+            Case {
+                typed: "--config a.toml nightly-ci",
+                config_args: &["a.toml", "ci.toml"],
+            },
+            Case {
+                typed: "--config a.toml nightly-ci --config b.toml",
+                config_args: &["b.toml"],
+            },
+        ] {
+            let typed = case.typed.split(' ').map(String::from).collect();
+
+            let expansion =
+                expand_aliases_with_env(typed, &CargoConfig::load(tmp.path()), |_| None)?;
+
+            assert_eq!(expansion.config_args, case.config_args, "{}", case.typed);
         }
         Ok(())
     }
@@ -742,7 +752,12 @@ mod tests {
                 .then(|| "run --manifest-path /abs/tool/Cargo.toml --".to_string())
         };
 
-        let out = expand_aliases_with_env(vec!["my-tool".to_string()], tmp.path(), env_var)?.args;
+        let out = expand_aliases_with_env(
+            vec!["my-tool".to_string()],
+            &CargoConfig::load(tmp.path()),
+            env_var,
+        )?
+        .args;
 
         // Cargo maps `alias.my-tool` to `CARGO_ALIAS_MY_TOOL` and lets the
         // environment win over config files.
@@ -759,7 +774,12 @@ mod tests {
         let env_var =
             |key: &str| (key == "CARGO_ALIAS_LINT").then(|| "clippy --no-deps".to_string());
 
-        let out = expand_aliases_with_env(vec!["lint".to_string()], tmp.path(), env_var)?.args;
+        let out = expand_aliases_with_env(
+            vec!["lint".to_string()],
+            &CargoConfig::load(tmp.path()),
+            env_var,
+        )?
+        .args;
 
         assert_eq!(out, ["clippy", "--no-deps"]);
         Ok(())
@@ -778,7 +798,12 @@ mod tests {
         let env_var =
             |key: &str| (key == "CARGO_ALIAS_LINT").then(|| "--all-targets --locked".to_string());
 
-        let out = expand_aliases_with_env(vec!["lint".to_string()], tmp.path(), env_var)?.args;
+        let out = expand_aliases_with_env(
+            vec!["lint".to_string()],
+            &CargoConfig::load(tmp.path()),
+            env_var,
+        )?
+        .args;
 
         // Cargo merges an environment value into a list instead of replacing it.
         assert_eq!(out, ["check", "--all-targets", "--locked"]);
@@ -853,9 +878,13 @@ mod tests {
             "#},
         )?;
         let expand = |name: &str| {
-            expand_aliases_with_env(vec![name.to_string()], tmp.path(), |_| None)
-                .err()
-                .map(|err| err.to_string())
+            expand_aliases_with_env(
+                vec![name.to_string()],
+                &CargoConfig::load(tmp.path()),
+                |_| None,
+            )
+            .err()
+            .map(|err| err.to_string())
         };
 
         assert_eq!(

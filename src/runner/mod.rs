@@ -564,7 +564,7 @@ mod test {
         let plan_set = ExecutionPlanSet {
             plans: vec![
                 ExecutionPlan {
-                    target: TargetTriple("t1".to_string()),
+                    target: TargetTriple::from("t1"),
                     package_plans: vec![
                         package_plan(
                             &package_a,
@@ -581,7 +581,7 @@ mod test {
                     ],
                 },
                 ExecutionPlan {
-                    target: TargetTriple("t2".to_string()),
+                    target: TargetTriple::from("t2"),
                     package_plans: vec![
                         package_plan(
                             &package_a,
@@ -611,7 +611,7 @@ mod test {
                     inv.combo,
                     inv.targets
                         .into_iter()
-                        .map(|target| target.triple.0)
+                        .map(|target| target.triple.to_string())
                         .collect::<Vec<_>>(),
                 )
             })
@@ -656,7 +656,7 @@ mod test {
             "target": "cfg(windows)",
         }))?];
         let plan = |target: &str| ExecutionPlan {
-            target: TargetTriple(target.to_string()),
+            target: TargetTriple::from(target),
             package_plans: vec![package_plan(
                 &package,
                 target,
@@ -677,7 +677,7 @@ mod test {
                 invocation
                     .targets
                     .into_iter()
-                    .map(|target| target.triple.0)
+                    .map(|target| target.triple.to_string())
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
@@ -697,7 +697,7 @@ mod test {
         let plan_set = ExecutionPlanSet {
             plans: vec![
                 ExecutionPlan {
-                    target: TargetTriple("t1".to_string()),
+                    target: TargetTriple::from("t1"),
                     package_plans: vec![package_plan(
                         &package,
                         "t1",
@@ -706,7 +706,7 @@ mod test {
                     )],
                 },
                 ExecutionPlan {
-                    target: TargetTriple("t2".to_string()),
+                    target: TargetTriple::from("t2"),
                     package_plans: vec![package_plan(
                         &package,
                         "t2",
@@ -728,7 +728,7 @@ mod test {
                     inv.flags,
                     inv.targets
                         .into_iter()
-                        .map(|target| target.triple.0)
+                        .map(|target| target.triple.to_string())
                         .collect::<Vec<_>>(),
                 )
             })
@@ -760,7 +760,7 @@ mod test {
             );
             package_plan.driver = driver.map(ToString::to_string);
             ExecutionPlan {
-                target: TargetTriple(target.to_string()),
+                target: TargetTriple::from(target),
                 package_plans: vec![package_plan],
             }
         };
@@ -782,7 +782,7 @@ mod test {
                     invocation
                         .targets
                         .into_iter()
-                        .map(|target| target.triple.0)
+                        .map(|target| target.triple.to_string())
                         .collect::<Vec<_>>(),
                 )
             })
@@ -813,7 +813,7 @@ mod test {
             );
             package_plan.env = env;
             ExecutionPlan {
-                target: TargetTriple(target.to_string()),
+                target: TargetTriple::from(target),
                 package_plans: vec![package_plan],
             }
         };
@@ -836,7 +836,7 @@ mod test {
                     invocation
                         .targets
                         .into_iter()
-                        .map(|target| target.triple.0)
+                        .map(|target| target.triple.to_string())
                         .collect::<Vec<_>>(),
                 )
             })

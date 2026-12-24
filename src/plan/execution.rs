@@ -35,8 +35,12 @@ pub struct PlanBuildContext<'a> {
     pub host: Option<TargetTriple>,
     /// Whether these plans are for `cargo fc matrix`.
     pub matrix: bool,
-    /// `--locked`, `--offline`, and `--frozen` as given, for the Cargo calls planning makes.
-    pub locking_flags: &'a [String],
+    /// The flags of the builds that the Cargo calls planning makes need as well:
+    /// `--locked`, `--offline`, `--frozen`, and `--config`.
+    pub planning_args: &'a [String],
+    /// Whether Cargo is configured to build for certain targets, which it would do
+    /// instead of the host when a row for the host did not name it.
+    pub host_needs_target_flag: bool,
     /// `+toolchain` override that applies to every Cargo call.
     pub toolchain: Option<&'a ToolchainOverride>,
 }
@@ -135,7 +139,7 @@ fn inject_target_args<'t>(
     let triples: Vec<String> = targets
         .into_iter()
         .filter(|target| target.source.should_inject_target_arg())
-        .map(|target| target.triple.0.clone())
+        .map(|target| target.triple.to_string())
         .collect();
     if flags.inject_host_target_flag {
         return triples;
@@ -271,7 +275,8 @@ fn resolve_package_execution_plan<'a>(
             default_targets_enabled: true,
         },
     )?;
-    let flags = resolved.flags;
+    let mut flags = resolved.flags;
+    flags.inject_host_target_flag |= context.host_needs_target_flag;
 
     let target_selection_skipped = is_configured_target_source(planned.target.source)
         && (flags.no_targets || !resolved.targets_enabled);
@@ -289,15 +294,18 @@ fn resolve_package_execution_plan<'a>(
         (Vec::new(), Vec::new())
     } else {
         // The `--target` and locking flags this package-target's builds get. A CLI
-        // `--target` is forwarded to them rather than injected.
+        // `--target` is forwarded to them rather than injected, and one from Cargo's
+        // configuration may be the first of several.
         let targets = match planned.target.source {
-            TargetSource::Cli => vec![planned.target.triple.0.clone()],
+            TargetSource::Cli | TargetSource::CargoConfig => {
+                vec![planned.target.triple.to_string()]
+            }
             _ => inject_target_args(context.host.as_ref(), [&planned.target], flags),
         };
         let cargo_args = targets
             .into_iter()
             .flat_map(|triple| ["--target".to_string(), triple])
-            .chain(context.locking_flags.iter().cloned())
+            .chain(context.planning_args.iter().cloned())
             .collect::<Vec<_>>();
         let implications = target_implications(
             planned.package,
@@ -420,7 +428,8 @@ mod test {
             default_diagnostics_allowed: false,
             host: None,
             matrix: false,
-            locking_flags: &[],
+            planning_args: &[],
+            host_needs_target_flag: false,
             toolchain: None,
         }
     }
@@ -441,7 +450,7 @@ mod test {
         };
         let target_plans = TargetPlans {
             plans: vec![TargetPlan {
-                target: TargetTriple("configured-target".to_string()),
+                target: TargetTriple::from("configured-target"),
                 ws_matched: vec![("cfg(any())".to_string(), &ws_override)],
                 packages: vec![PlannedPackage {
                     package: &package,
@@ -498,7 +507,7 @@ mod test {
         };
         let target_plans = TargetPlans {
             plans: vec![TargetPlan {
-                target: TargetTriple("configured-target".to_string()),
+                target: TargetTriple::from("configured-target"),
                 ws_matched: vec![("cfg(any())".to_string(), &ws_override)],
                 packages: vec![PlannedPackage {
                     package: &package,
@@ -535,7 +544,7 @@ mod test {
         config.base.settings.deprecated.replace = true;
         let target_plans = TargetPlans {
             plans: vec![TargetPlan {
-                target: TargetTriple("configured-target".to_string()),
+                target: TargetTriple::from("configured-target"),
                 ws_matched: Vec::new(),
                 packages: vec![PlannedPackage {
                     package: &package,
@@ -577,13 +586,13 @@ mod test {
         let config = package.config()?;
         let target_plans = TargetPlans {
             plans: vec![TargetPlan {
-                target: TargetTriple("test-target".to_string()),
+                target: TargetTriple::from("test-target"),
                 ws_matched: Vec::new(),
                 packages: vec![PlannedPackage {
                     package: &package,
                     config: &config,
                     target: EffectiveTarget {
-                        triple: TargetTriple("test-target".to_string()),
+                        triple: TargetTriple::from("test-target"),
                         source: TargetSource::Cli,
                     },
                     show_target: true,
@@ -672,7 +681,7 @@ mod test {
                 .collect::<eyre::Result<Vec<_>>>()?;
             let target_plans = TargetPlans {
                 plans: vec![TargetPlan {
-                    target: TargetTriple("test-target".to_string()),
+                    target: TargetTriple::from("test-target"),
                     ws_matched: Vec::new(),
                     packages: packages
                         .into_iter()
@@ -705,13 +714,13 @@ mod test {
             plans: Vec::new(),
             show_pruned: false,
             show_target: false,
-            host: host.map(|host| TargetTriple(host.to_string())),
+            host: host.map(TargetTriple::from),
         }
     }
 
     fn configured(triple: &str) -> EffectiveTarget {
         EffectiveTarget {
-            triple: TargetTriple(triple.to_string()),
+            triple: TargetTriple::from(triple),
             source: TargetSource::WorkspaceConfig,
         }
     }
@@ -774,7 +783,7 @@ mod test {
     fn sources_cargo_already_sees_are_never_injected() {
         let plan_set = plan_set_with_host(Some("host"));
         let cli = EffectiveTarget {
-            triple: TargetTriple("wasm".to_string()),
+            triple: TargetTriple::from("wasm"),
             source: TargetSource::Cli,
         };
 
@@ -800,7 +809,7 @@ mod test {
     fn omit_host_target_flag_false_still_skips_cli_targets() {
         let plan_set = plan_set_with_host(Some("host"));
         let cli = EffectiveTarget {
-            triple: TargetTriple("host".to_string()),
+            triple: TargetTriple::from("host"),
             source: TargetSource::Cli,
         };
 

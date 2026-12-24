@@ -14,6 +14,8 @@ Cross-compiling a crate with native-C build dependencies (for example `aws-lc-sy
 
 This means for cross-compilation you need `cargo-zigbuild` and `zig` installed. **Host-only runs use plain `cargo`** and need nothing extra. The automatic choice verifies `cargo-zigbuild --version` succeeds before using it; a missing *or broken* installation (a tool-manager shim with no version configured, say) falls back to plain cargo with a warning that includes the probe's stderr.
 
+A target that comes from `build.target` in Cargo's own configuration builds with plain `cargo` too, because such a project already has its linker set up there.
+
 The choice is per target rather than per run for a reason: a driver that rewrites the C and linker environment changes the fingerprints of every unit that reads it. Driving the host target through zig just because some *other* target in the same run needs it would make `cargo fc` and everyday `cargo check` / `cargo test` invalidate each other's artifacts on every switch, even though both build the same target into the same directory.
 
 ## Choosing the driver

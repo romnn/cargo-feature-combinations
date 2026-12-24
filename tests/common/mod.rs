@@ -22,18 +22,6 @@ use cargo_feature_combinations::workspace::Workspace as _;
 use cargo_feature_combinations::{CfgEvaluator, Package as _};
 use color_eyre::eyre;
 
-/// A fixed host-target environment with no `CARGO_BUILD_TARGET`.
-pub struct HostEnv(pub &'static str);
-
-impl TargetEnvironment for HostEnv {
-    fn cargo_build_target(&self) -> Option<String> {
-        None
-    }
-    fn host_target(&self) -> eyre::Result<TargetTriple> {
-        Ok(TargetTriple(self.0.to_string()))
-    }
-}
-
 /// cfg evaluator matching `(triple, cfg)` pairs exactly, with no real `rustc`.
 #[derive(Default)]
 pub struct PairEval {
@@ -87,7 +75,7 @@ pub fn metadata(temp: &TempDir) -> eyre::Result<cargo_metadata::Metadata> {
 pub fn matrix_rows_for_command(
     meta: &cargo_metadata::Metadata,
     command: Option<&str>,
-    env: &impl TargetEnvironment,
+    env: &TargetEnvironment,
     evaluator: &mut impl CfgEvaluator,
 ) -> eyre::Result<Vec<serde_json::Value>> {
     let ws_config: WorkspaceConfig = meta.workspace_config()?;
@@ -130,7 +118,8 @@ pub fn matrix_rows_for_command(
         default_diagnostics_allowed: false,
         host: None,
         matrix: true,
-        locking_flags: &[],
+        planning_args: &[],
+        host_needs_target_flag: false,
         toolchain: None,
     };
     let plan_set =

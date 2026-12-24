@@ -11,6 +11,8 @@
 mod cargo_alias;
 /// The Cargo process every child of one package-target starts from.
 mod cargo_command;
+/// The parts of Cargo's own configuration cargo-fc plans with.
+mod cargo_config;
 /// Evaluate Cargo-style `cfg(...)` expressions against a concrete target.
 pub mod cfg_eval;
 /// CLI argument parsing, options, and help text.
@@ -52,6 +54,7 @@ pub use config::resolve::resolve_config;
 pub use package::Package;
 pub use target::TargetTriple;
 
+use cargo_config::CargoConfig;
 use cfg_eval::RustcCfgEvaluator;
 use cli::{Command, Options, cargo_subcommand, parse_arguments};
 use color_eyre::eyre::{self, WrapErr as _};
@@ -59,8 +62,9 @@ use invocation_args::GeneratedArgPlacement;
 use itertools::Itertools;
 use package::FeatureCombinationError;
 use runner::{ExitCode, print_feature_combination_error};
+use std::path::PathBuf;
 use std::process;
-use target::RustcTargetEnvironment;
+use target::TargetEnvironment;
 use workspace::Workspace;
 
 /// Yellow+bold color spec used by the [`print_warning!`] macro.
@@ -155,6 +159,8 @@ struct PreparedCargoCommand {
     generated_arg_placement: GeneratedArgPlacement,
     /// Cargo's lockfile flags from the bodies of the aliases the command names.
     alias_locking_flags: Vec<String>,
+    /// The values of Cargo's `--config` flags the builds get.
+    config_args: Vec<String>,
 }
 
 impl PreparedCargoCommand {
@@ -228,11 +234,12 @@ fn print_help_or_version(bin_name: &str, options: &Options, cargo_args: &[String
     }
 }
 
-/// Changes to the directory `-C` names, and makes the manifest path absolute.
+/// Changes to the directory `-C` names, makes the manifest path absolute, and returns the
+/// directory.
 ///
 /// Cargo looks for the workspace and its config, and resolves relative paths, from there, and all
 /// children inherit it.
-fn enter_directory(options: &mut Options) -> eyre::Result<()> {
+fn enter_directory(options: &mut Options) -> eyre::Result<PathBuf> {
     if let Some(directory) = &options.directory {
         std::env::set_current_dir(directory)
             .wrap_err_with(|| format!("failed to change to directory {}", directory.display()))?;
@@ -242,10 +249,27 @@ fn enter_directory(options: &mut Options) -> eyre::Result<()> {
             .canonicalize()
             .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))?;
     }
-    Ok(())
+    Ok(std::env::current_dir()?)
 }
 
-fn load_metadata(options: &Options) -> eyre::Result<cargo_metadata::Metadata> {
+/// The flags of the builds that the Cargo calls preparing them need as well.
+fn planning_args(options: &Options, prepared: &PreparedCargoCommand) -> Vec<String> {
+    let config = prepared
+        .config_args
+        .iter()
+        .flat_map(|value| ["--config".to_string(), value.clone()]);
+    options
+        .locking_flags
+        .iter()
+        .cloned()
+        .chain(config)
+        .collect()
+}
+
+fn load_metadata(
+    options: &Options,
+    planning_args: &[String],
+) -> eyre::Result<cargo_metadata::Metadata> {
     let mut cmd = cargo_metadata::MetadataCommand::new();
     if let Some(ref manifest_path) = options.manifest_path {
         cmd.manifest_path(manifest_path);
@@ -253,9 +277,8 @@ fn load_metadata(options: &Options) -> eyre::Result<cargo_metadata::Metadata> {
     // Metadata discovery resolves dependencies and may update Cargo.lock, so
     // `--frozen`/`--locked`/`--offline` must constrain it like any other
     // cargo invocation.
-    if !options.locking_flags.is_empty() {
-        cmd.other_options(options.locking_flags.clone());
-    }
+    // `--config` can patch a dependency.
+    cmd.other_options(planning_args);
     Ok(cmd.exec()?)
 }
 
@@ -275,17 +298,19 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         return Ok(());
     }
 
-    enter_directory(&mut options)?;
+    let cwd = enter_directory(&mut options)?;
 
     // Cargo discovers alias config from its working directory, which cargo-fc
     // children inherit, not from the workspace root.
     let alias_env = cli_alias_env(&options);
-    let prepared = prepare_cargo_command(cargo_args, &std::env::current_dir()?, &alias_env)?;
+    let cargo_config = CargoConfig::load(&cwd);
+    let prepared = prepare_cargo_command(cargo_args, &cargo_config, &alias_env)?;
     for flag in &prepared.alias_locking_flags {
         options.record_locking_flag(flag);
     }
 
-    let metadata = load_metadata(&options)?;
+    let planning_args = planning_args(&options, &prepared);
+    let metadata = load_metadata(&options, &planning_args)?;
 
     let ws_config = metadata.workspace_config()?;
     // Discover candidate packages without applying workspace exclusions; those
@@ -316,9 +341,18 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         &selected,
     );
 
-    let env = RustcTargetEnvironment;
-    let host = target::detect_host(&env);
-    let mut evaluator = RustcCfgEvaluator::new(host.clone());
+    // Taken off the forwarded args, because a `+toolchain` reaching the child is a
+    // hard error there: `$CARGO` names a toolchain-pinned binary, and only
+    // rustup's proxy ever understands the token.
+    let mut cargo_args: Vec<&str> = prepared.args.iter().map(String::as_str).collect();
+    let toolchain_name = cli::rustup_toolchain(&cargo_args);
+    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
+    // The builds run on that toolchain, so its `rustc` says what the host is.
+    let env = TargetEnvironment::detect(
+        toolchain.as_ref(),
+        cargo_config.default_targets(&prepared.config_args, &cwd, &alias_env),
+    );
+    let mut evaluator = RustcCfgEvaluator::new(env.host.clone(), toolchain.clone());
     let base_exclude = validated_base_exclude_packages(&metadata, &ws_config, ws_key)?;
 
     let target_plans = plan::targets::build_target_plans(
@@ -334,13 +368,6 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         &mut evaluator,
     )?;
 
-    // Taken off the forwarded args, because a `+toolchain` reaching the child is a
-    // hard error there: `$CARGO` names a toolchain-pinned binary, and only
-    // rustup's proxy ever understands the token.
-    let mut cargo_args: Vec<&str> = prepared.args.iter().map(String::as_str).collect();
-    let toolchain_name = cli::rustup_toolchain(&cargo_args);
-    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
-
     // The matrix is planned from the same inputs as the run it previews.
     let matrix = matches!(options.command, Some(Command::FeatureMatrix { .. }));
     let context = plan::execution::PlanBuildContext {
@@ -352,9 +379,10 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         cli_env_remove: &options.env_remove,
         default_diagnostics_allowed: !matrix
             && cli::builtin_diagnostics_safe(tokens.resolved.or(tokens.raw)),
-        host,
+        host: env.host.clone(),
         matrix,
-        locking_flags: &options.locking_flags,
+        planning_args: &planning_args,
+        host_needs_target_flag: !env.cargo_targets.names.is_empty(),
         toolchain: toolchain.as_ref(),
     };
 
@@ -431,14 +459,14 @@ fn cli_alias_env(options: &Options) -> config::ResolvedEnv {
 
 fn prepare_cargo_command(
     args: Vec<String>,
-    cwd: &std::path::Path,
+    cargo_config: &CargoConfig,
     env: &config::ResolvedEnv,
 ) -> eyre::Result<PreparedCargoCommand> {
     let raw_token = cli::cargo_subcommand_token(&args);
     let raw_cli_target = target::parse_cli_target(&args)?;
     // Resolve cargo command aliases so target policy and build-driver dispatch
     // see the underlying built-in subcommand when one is configured.
-    let alias_expansion = cargo_alias::expand_aliases_with_info(args, cwd, env)?;
+    let alias_expansion = cargo_alias::expand_aliases_with_info(args, cargo_config, env)?;
     let expanded_args = alias_expansion.args;
     let resolved_token = cli::cargo_subcommand_token(&expanded_args);
     // Expanded `run` aliases keep generated args after `--` only when the alias
@@ -464,6 +492,11 @@ fn prepare_cargo_command(
         GeneratedArgPlacement::AliasWrapper => None,
     };
     let cli_target = raw_cli_target.or(expanded_cli_target);
+    // Those of a wrapper alias configure the wrapper in the same way.
+    let config_args = match generated_arg_placement {
+        GeneratedArgPlacement::CargoCommand => alias_expansion.config_args,
+        GeneratedArgPlacement::AliasWrapper => Vec::new(),
+    };
 
     Ok(PreparedCargoCommand {
         args: expanded_args,
@@ -472,6 +505,7 @@ fn prepare_cargo_command(
         cli_target,
         generated_arg_placement,
         alias_locking_flags: alias_expansion.locking_flags,
+        config_args,
     })
 }
 
@@ -697,7 +731,7 @@ mod test {
             plans: targets
                 .iter()
                 .map(|target| {
-                    let target = target::TargetTriple((*target).to_string());
+                    let target = target::TargetTriple::from(*target);
                     plan::execution::ExecutionPlan {
                         target: target.clone(),
                         package_plans: vec![plan::execution::PackageExecutionPlan {
@@ -759,7 +793,7 @@ mod test {
 
         let prepared = prepare_cargo_command(
             vec!["lint".to_string()],
-            workspace.path(),
+            &CargoConfig::load(workspace.path()),
             &config::ResolvedEnv::default(),
         )?;
 
@@ -784,7 +818,7 @@ mod test {
 
         let prepared = prepare_cargo_command(
             vec!["run".to_string(), "--".to_string(), "lint".to_string()],
-            workspace.path(),
+            &CargoConfig::load(workspace.path()),
             &config::ResolvedEnv::default(),
         )?;
 
@@ -808,7 +842,7 @@ mod test {
 
         let prepared = prepare_cargo_command(
             vec!["serve".to_string(), "--".to_string(), "lint".to_string()],
-            workspace.path(),
+            &CargoConfig::load(workspace.path()),
             &config::ResolvedEnv::default(),
         )?;
 
@@ -833,7 +867,7 @@ mod test {
 
         let prepared = prepare_cargo_command(
             vec!["serve".to_string()],
-            workspace.path(),
+            &CargoConfig::load(workspace.path()),
             &config::ResolvedEnv::default(),
         )?;
 
@@ -866,7 +900,7 @@ mod test {
                 "--target".to_string(),
                 "wasm32-unknown-unknown".to_string(),
             ],
-            workspace.path(),
+            &CargoConfig::load(workspace.path()),
             &config::ResolvedEnv::default(),
         )?;
 
@@ -905,7 +939,7 @@ mod test {
 
         let prepared = prepare_cargo_command(
             vec!["lint".to_string()],
-            workspace.path(),
+            &CargoConfig::load(workspace.path()),
             &config::ResolvedEnv::default(),
         )?;
 
@@ -940,7 +974,7 @@ mod test {
 
         let prepared = prepare_cargo_command(
             vec!["wasm-check".to_string()],
-            workspace.path(),
+            &CargoConfig::load(workspace.path()),
             &config::ResolvedEnv::default(),
         )?;
 
@@ -989,11 +1023,11 @@ mod test {
             ..config::ResolvedFlags::default()
         };
         let plan = |triple: &str, driver: Option<&str>| plan::execution::ExecutionPlan {
-            target: target::TargetTriple(triple.to_string()),
+            target: target::TargetTriple::from(triple),
             package_plans: vec![plan::execution::PackageExecutionPlan {
                 package: &package,
                 target: target::EffectiveTarget {
-                    triple: target::TargetTriple(triple.to_string()),
+                    triple: target::TargetTriple::from(triple),
                     source: target::TargetSource::WorkspaceConfig,
                 },
                 combinations: Vec::new(),

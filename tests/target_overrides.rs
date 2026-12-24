@@ -2,6 +2,7 @@
 
 use assert_fs::TempDir;
 use assert_fs::prelude::*;
+use cargo_feature_combinations::target::TargetEnvironment;
 use cargo_feature_combinations::{CfgEvaluator, Package as _, TargetTriple, resolve_config};
 use color_eyre::eyre::{self, OptionExt};
 use std::collections::HashSet;
@@ -94,7 +95,11 @@ fn target_override_additive_exclude_features_affects_matrix() -> eyre::Result<()
     eval.matches
         .insert(r#"cfg(target_os = "linux")"#.to_string());
 
-    let resolved = resolve_config(&base, &TargetTriple("x".to_string()), &mut eval)?;
+    let resolved = resolve_config(
+        &base,
+        &TargetEnvironment::with_host("x").host_target()?,
+        &mut eval,
+    )?;
 
     let matrix = pkg.feature_matrix(&resolved)?;
     let combos = as_sets(matrix);
@@ -139,7 +144,11 @@ fn target_override_override_array_replaces_base_value() -> eyre::Result<()> {
     eval.matches
         .insert(r#"cfg(target_os = "linux")"#.to_string());
 
-    let resolved = resolve_config(&base, &TargetTriple("x".to_string()), &mut eval)?;
+    let resolved = resolve_config(
+        &base,
+        &TargetEnvironment::with_host("x").host_target()?,
+        &mut eval,
+    )?;
 
     // Base excluded metal, but override should replace with only cuda.
     assert!(resolved.exclude_features.contains("cuda"));

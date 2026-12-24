@@ -8,11 +8,12 @@
 
 use assert_fs::TempDir;
 use assert_fs::prelude::*;
+use cargo_feature_combinations::target::TargetEnvironment;
 use color_eyre::eyre;
 use indoc::{formatdoc, indoc};
 
 mod common;
-use common::{HostEnv, PairEval, matrix_rows_for_command, metadata, single_crate};
+use common::{PairEval, matrix_rows_for_command, metadata, single_crate};
 
 /// Whether any matrix row's feature list contains `feature`.
 fn any_row_has_feature(rows: &[serde_json::Value], feature: &str) -> bool {
@@ -38,7 +39,7 @@ fn subcommand_override_excludes_feature_only_for_that_command() -> eyre::Result<
         exclude_features = { add = ["gpu"] }
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
 
     let mut eval = PairEval::default();
     let test_rows = matrix_rows_for_command(&meta, Some("test"), &env, &mut eval)?;
@@ -81,7 +82,7 @@ fn subcommand_scoped_maximal_features_collapses_only_that_command() -> eyre::Res
         maximal_features = true
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
 
     let mut eval = PairEval::default();
     let check_rows = matrix_rows_for_command(&meta, Some("check"), &env, &mut eval)?;
@@ -133,7 +134,7 @@ fn maximal_features_keep_the_sets_that_are_listed() -> eyre::Result<()> {
         let rows = matrix_rows_for_command(
             &metadata(&temp)?,
             Some("check"),
-            &HostEnv("host-triple"),
+            &TargetEnvironment::with_host("host-triple"),
             &mut PairEval::default(),
         )?;
         let have: Vec<_> = rows
@@ -160,7 +161,7 @@ fn subcommand_only_features_restricts_matrix_for_that_command() -> eyre::Result<
         only_features = ["core"]
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
 
     let mut eval = PairEval::default();
     let test_rows = matrix_rows_for_command(&meta, Some("test"), &env, &mut eval)?;
@@ -195,7 +196,7 @@ fn target_and_subcommand_feature_overrides_compose() -> eyre::Result<()> {
         exclude_features = { add = ["b"] }
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
 
     let mut eval = PairEval::matching("t-linux", r#"cfg(target_os = "linux")"#);
     let test_rows = matrix_rows_for_command(&meta, Some("test"), &env, &mut eval)?;
@@ -232,7 +233,7 @@ fn target_subcommand_override_narrows_to_target_and_command() -> eyre::Result<()
         exclude_features = { add = ["a"] }
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
 
     let mut eval = PairEval::matching("t-linux", r#"cfg(target_os = "linux")"#);
     let test_rows = matrix_rows_for_command(&meta, Some("test"), &env, &mut eval)?;
@@ -260,7 +261,7 @@ fn subcommand_alias_resolves_to_builtin_override() -> eyre::Result<()> {
         exclude_features = { add = ["gpu"] }
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
 
     let mut eval = PairEval::default();
     let rows = matrix_rows_for_command(&meta, Some("t"), &env, &mut eval)?;
@@ -304,7 +305,7 @@ fn workspace_subcommand_excludes_package_for_that_command() -> eyre::Result<()> 
             .write_str("pub fn x() {}\n")?;
     }
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
 
     let mut eval = PairEval::default();
     let test_names = row_package_names(&matrix_rows_for_command(

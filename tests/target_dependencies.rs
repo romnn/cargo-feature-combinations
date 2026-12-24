@@ -2,6 +2,7 @@
 
 use assert_fs::TempDir;
 use assert_fs::prelude::*;
+use cargo_feature_combinations::target::{CargoTargets, TargetEnvironment};
 use color_eyre::eyre;
 use similar_asserts::assert_eq as sim_assert_eq;
 use std::process::{Command, Output};
@@ -49,6 +50,7 @@ fn cargo_fc(package: &TempDir, args: &[&str]) -> eyre::Result<Output> {
         .args(args)
         .env_remove("RUSTFLAGS")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env_remove("CARGO_BUILD_TARGET")
         .current_dir(package.path())
         .output()?)
 }
@@ -59,13 +61,29 @@ fn matrix(package: &TempDir, target: &str) -> eyre::Result<Vec<String>> {
 }
 
 fn matrix_with(package: &TempDir, target: &str, args: &[&str]) -> eyre::Result<Vec<String>> {
-    let output = cargo_fc(package, &[&["matrix", "--target", target], args].concat())?;
+    features(package, &[&["matrix", "--target", target], args].concat())
+}
+
+/// The feature sets a `cargo fc` command that prints a matrix lists.
+fn features(package: &TempDir, args: &[&str]) -> eyre::Result<Vec<String>> {
+    Ok(rows(package, args)?
+        .into_iter()
+        .map(|(_, features)| features)
+        .collect())
+}
+
+/// The targets and feature sets a `cargo fc` command that prints a matrix lists.
+fn rows(package: &TempDir, args: &[&str]) -> eyre::Result<Vec<(String, String)>> {
+    let output = cargo_fc(package, args)?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)?;
     Ok(rows
         .iter()
-        .filter_map(|row| row.get("features")?.as_str().map(String::from))
+        .filter_map(|row| {
+            let field = |name: &str| row.get(name)?.as_str().map(String::from);
+            Some((field("target")?, field("features")?))
+        })
         .collect())
 }
 
@@ -76,6 +94,113 @@ fn pruning_follows_the_dependency_only_where_it_applies() -> eyre::Result<()> {
     sim_assert_eq!(matrix(&package, WINDOWS)?, vec!["", "foo", "tls"]);
     // Here `[tls]` leaves `foo` off, so `[foo, tls]` builds something else.
     sim_assert_eq!(matrix(&package, LINUX)?, vec!["", "foo", "foo,tls", "tls"]);
+    Ok(())
+}
+
+/// The plan follows the target Cargo builds for, wherever its configuration names it.
+#[test_util::test]
+fn plan_follows_the_target_from_cargo_config() -> eyre::Result<()> {
+    let package = package(
+        "cfg(windows)",
+        indoc::indoc! {r#"
+            exclude_features = ["foo"]
+            [package.metadata.cargo-fc.target.'cfg(windows)']
+            exclude_features = { add = ["ring"] }
+        "#},
+    )?;
+    package
+        .child(".cargo/config.toml")
+        .write_str(&indoc::formatdoc! {r#"
+            [build]
+            target = "{WINDOWS}"
+
+            [alias]
+            linux = ["check", "--config", 'build.target = "{LINUX}"']
+        "#})?;
+    let expect = |target: &str, sets: &[&str]| -> Vec<(String, String)> {
+        sets.iter()
+            .map(|set| (target.to_string(), (*set).to_string()))
+            .collect()
+    };
+    let windows = expect(WINDOWS, &["", "tls"]);
+    let linux = expect(LINUX, &["", "ring", "ring,tls", "tls"]);
+
+    sim_assert_eq!(rows(&package, &["matrix"])?, windows);
+    sim_assert_eq!(rows(&package, &["matrix", "linux"])?, linux);
+    let flag = format!(r#"build.target = "{LINUX}""#);
+    sim_assert_eq!(rows(&package, &["--config", &flag, "matrix"])?, linux);
+    let variable = format!("CARGO_BUILD_TARGET={LINUX}");
+    sim_assert_eq!(rows(&package, &["matrix", "--env", &variable])?, linux);
+    Ok(())
+}
+
+/// The host is one target under both of its names, and `cfg(cross)` holds for neither.
+#[test_util::test]
+fn host_is_one_target_under_both_of_its_names() -> eyre::Result<()> {
+    let host = TargetEnvironment::detect(None, CargoTargets::default())
+        .host_target()?
+        .to_string();
+    let other = if host == LINUX { WINDOWS } else { LINUX };
+    let package = package(
+        "cfg(windows)",
+        &indoc::formatdoc! {r#"
+            targets = ["host-tuple", "{host}", "{other}"]
+            exclude_features = ["foo", "tls"]
+            [package.metadata.cargo-fc.target.'cfg(cross)']
+            exclude_features = {{ add = ["ring"] }}
+        "#},
+    )?;
+    let on_host = ["", "ring"].map(|set| (host.clone(), set.to_string()));
+
+    sim_assert_eq!(
+        rows(&package, &["matrix"])?,
+        [&on_host[..], &[(other.to_string(), String::new())]].concat()
+    );
+    sim_assert_eq!(
+        rows(&package, &["matrix", "--target", "host-tuple"])?,
+        on_host
+    );
+    sim_assert_eq!(rows(&package, &["matrix", "--target", &host])?, on_host);
+    Ok(())
+}
+
+/// A row stands for one target, also where Cargo builds several at once.
+#[test_util::test]
+fn plan_follows_the_first_target_of_a_list_without_a_sweep() -> eyre::Result<()> {
+    let package = package("cfg(windows)", r#"exclude_features = ["ring"]"#)?;
+    package
+        .child(".cargo/config.toml")
+        .write_str(&format!(r#"build.target = ["{LINUX}", "{WINDOWS}"]"#))?;
+
+    sim_assert_eq!(
+        rows(&package, &["matrix", "--no-targets"])?,
+        ["", "foo", "foo,tls", "tls"].map(|set| (LINUX.to_string(), set.to_string()))
+    );
+    Ok(())
+}
+
+/// `--config` can change how dependencies resolve, so the Cargo calls that plan get it too.
+#[test_util::test]
+fn config_flags_reach_the_cargo_calls_that_plan() -> eyre::Result<()> {
+    let package = package("cfg(windows)", "")?;
+    let manifest = package.child("Cargo.toml");
+    let contents = std::fs::read_to_string(manifest.path())?;
+    manifest.write_str(&contents.replace(r#"path = "foo""#, r#"version = "0.1""#))?;
+
+    // Offline, only the patch provides `foo`.
+    let patch = r#"patch.crates-io.foo.path = "foo""#;
+    let args = [
+        "--config",
+        patch,
+        "matrix",
+        "--target",
+        WINDOWS,
+        "--offline",
+    ];
+    sim_assert_eq!(
+        features(&package, &args)?,
+        vec!["", "foo", "foo,ring", "ring", "ring,tls", "tls"]
+    );
     Ok(())
 }
 

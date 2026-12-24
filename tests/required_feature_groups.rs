@@ -5,13 +5,14 @@
 //! the public planning and matrix API with deterministic stub adapters.
 
 use assert_fs::prelude::*;
+use cargo_feature_combinations::target::TargetEnvironment;
 use color_eyre::eyre;
 use color_eyre::eyre::OptionExt as _;
 use indoc::{formatdoc, indoc};
 use std::collections::BTreeSet;
 
 mod common;
-use common::{HostEnv, PairEval, matrix_rows_for_command, metadata, single_crate};
+use common::{PairEval, matrix_rows_for_command, metadata, single_crate};
 
 const LINUX: &str = r#"cfg(target_os = "linux")"#;
 const UNIX: &str = "cfg(unix)";
@@ -47,7 +48,12 @@ fn feature_sets(
 ) -> eyre::Result<BTreeSet<Vec<String>>> {
     let temp = crate_with_settings(settings)?;
     let meta = metadata(&temp)?;
-    let rows = matrix_rows_for_command(&meta, command, &HostEnv("host-triple"), &mut evaluator)?;
+    let rows = matrix_rows_for_command(
+        &meta,
+        command,
+        &TargetEnvironment::with_host("host-triple"),
+        &mut evaluator,
+    )?;
     Ok(rows
         .iter()
         .filter_map(|row| row.get("features").and_then(serde_json::Value::as_str))
@@ -143,7 +149,7 @@ fn members_reached_through_implications_meet_the_group() -> eyre::Result<()> {
     let rows = matrix_rows_for_command(
         &meta,
         None,
-        &HostEnv("host-triple"),
+        &TargetEnvironment::with_host("host-triple"),
         &mut PairEval::default(),
     )?;
     let have = rows
@@ -205,7 +211,7 @@ fn dependency_features_meet_groups_through_the_optional_dependency() -> eyre::Re
     let rows = matrix_rows_for_command(
         &meta,
         None,
-        &HostEnv("host-triple"),
+        &TargetEnvironment::with_host("host-triple"),
         &mut PairEval::default(),
     )?;
     let have = rows
@@ -524,7 +530,7 @@ fn workspace_scope_rejects_required_groups() -> eyre::Result<()> {
     let err = matrix_rows_for_command(
         &meta,
         None,
-        &HostEnv("host-triple"),
+        &TargetEnvironment::with_host("host-triple"),
         &mut PairEval::default(),
     )
     .err()

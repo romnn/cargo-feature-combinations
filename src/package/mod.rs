@@ -217,7 +217,7 @@ pub(crate) mod test {
 
     pub(crate) fn effective_target(triple: &str) -> crate::target::EffectiveTarget {
         crate::target::EffectiveTarget {
-            triple: crate::target::TargetTriple(triple.to_string()),
+            triple: crate::target::TargetTriple::from(triple),
             source: crate::target::TargetSource::WorkspaceConfig,
         }
     }

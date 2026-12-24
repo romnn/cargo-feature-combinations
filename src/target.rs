@@ -1,29 +1,13 @@
 use crate::print_warning;
-use color_eyre::eyre::{self, WrapErr};
-use std::process::Command;
+use crate::toolchain::ToolchainOverride;
+use color_eyre::eyre::{self, OptionExt as _, WrapErr as _};
 
-/// Resolve the host triple for a run, warning once when it cannot be detected.
+/// A target under the one name cargo-fc knows it by.
 ///
-/// Called a single time at startup; every consumer receives the result as
-/// data. On `None`, each degrades to its conservative choice: the driver
-/// default and `--target` injection treat every target as cross, target
-/// installation skips itself, and evaluating `cfg(cross)` reports an error at
-/// the expression that needs the host.
-pub fn detect_host(env: &impl TargetEnvironment) -> Option<TargetTriple> {
-    match env.host_target() {
-        Ok(host) => Some(host),
-        Err(err) => {
-            print_warning!(
-                "could not detect the host target: {err}; no target will be treated as native"
-            );
-            None
-        }
-    }
-}
-
-/// A Rust target triple.
+/// Only a [`TargetEnvironment`] makes one, so two of them are equal exactly when they stand for
+/// the same target, however each was spelled.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct TargetTriple(pub String);
+pub struct TargetTriple(String);
 
 impl TargetTriple {
     /// Borrow this target triple as a string.
@@ -36,6 +20,14 @@ impl TargetTriple {
 impl std::fmt::Display for TargetTriple {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+/// Lets a unit test take a name for the target, with no host to read it against.
+#[cfg(test)]
+impl From<&str> for TargetTriple {
+    fn from(name: &str) -> Self {
+        Self(name.to_string())
     }
 }
 
@@ -54,6 +46,11 @@ pub enum TargetSource {
     WorkspaceConfig,
     /// `CARGO_BUILD_TARGET` (Cargo sees the env var; no injection needed).
     CargoBuildTargetEnv,
+    /// `build.target` in Cargo's configuration (Cargo sees it; no injection needed).
+    CargoConfig,
+    /// One of several targets in `build.target`, where a run without `--target`
+    /// would build them all (cargo-fc must inject `--target`).
+    CargoConfigList,
     /// Host target from `rustc -vV` (keep current no-`--target` behavior).
     Host,
 }
@@ -62,7 +59,19 @@ impl TargetSource {
     /// Whether cargo-fc must inject a `--target <triple>` flag for this source.
     #[must_use]
     pub fn should_inject_target_arg(self) -> bool {
-        matches!(self, Self::PackageConfig | Self::WorkspaceConfig)
+        matches!(
+            self,
+            Self::PackageConfig | Self::WorkspaceConfig | Self::CargoConfigList
+        )
+    }
+
+    /// Whether Cargo's own configuration names the target.
+    ///
+    /// Such a project already builds with plain Cargo, so cargo-fc must not pick
+    /// a cross driver for it.
+    #[must_use]
+    pub fn is_cargo_config(self) -> bool {
+        matches!(self, Self::CargoConfig | Self::CargoConfigList)
     }
 }
 
@@ -75,50 +84,130 @@ pub struct EffectiveTarget {
     pub source: TargetSource,
 }
 
-/// Adapter providing the ambient target environment for planning.
-///
-/// Abstracted behind a trait so that target planning is unit-testable without
-/// reading the real environment or invoking `rustc`.
-pub trait TargetEnvironment {
-    /// The `CARGO_BUILD_TARGET` triple, if set and non-empty.
-    fn cargo_build_target(&self) -> Option<String>;
-    /// The host target triple from `rustc -vV`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the host target cannot be determined.
-    fn host_target(&self) -> eyre::Result<TargetTriple>;
+/// The targets Cargo's own configuration names, as it spells them.
+#[derive(Debug, Default)]
+pub struct CargoTargets {
+    /// The names in Cargo's order, or none if Cargo builds for the host.
+    pub names: Vec<String>,
+    /// Whether `CARGO_BUILD_TARGET` alone names them.
+    pub from_variable: bool,
 }
 
-/// Production [`TargetEnvironment`] backed by the process environment and
-/// `rustc -vV`.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct RustcTargetEnvironment;
+/// What decides the targets of a run besides cargo-fc's own configuration.
+///
+/// Every name of a target becomes a [`TargetTriple`] here, read against the host of the builds,
+/// so planning never compares two spellings of one target.
+#[derive(Debug)]
+pub struct TargetEnvironment {
+    /// The host of the toolchain the builds use, or `None` if it could not be detected.
+    ///
+    /// Without it no target counts as the host: every row names its target, none gets the cross
+    /// driver by default, and no target is installed.
+    /// What needs the host is an error where it is used: `host-tuple`, `cfg(cross)`, and a
+    /// package that no configuration names a target for.
+    pub host: Option<TargetTriple>,
+    /// The targets Cargo builds for when a command names none.
+    pub cargo_targets: CargoTargets,
+}
 
-impl TargetEnvironment for RustcTargetEnvironment {
-    fn cargo_build_target(&self) -> Option<String> {
-        let triple = std::env::var("CARGO_BUILD_TARGET").ok()?;
-        let triple = triple.trim();
-        if triple.is_empty() {
-            None
-        } else {
-            Some(triple.to_string())
+impl TargetEnvironment {
+    /// Asks the `rustc` of `toolchain`, which the builds use, for its host.
+    ///
+    /// A host that cannot be detected is a warning here, because many runs do not need it.
+    #[must_use]
+    pub fn detect(toolchain: Option<&ToolchainOverride>, cargo_targets: CargoTargets) -> Self {
+        let host = host_triple(toolchain)
+            .inspect_err(|err| {
+                print_warning!(
+                    "could not detect the host target: {err}; no target will be treated as native"
+                );
+            })
+            .ok();
+        Self {
+            host,
+            cargo_targets,
         }
     }
 
-    fn host_target(&self) -> eyre::Result<TargetTriple> {
-        host_triple()
+    /// Creates an environment with a known host, in which Cargo's configuration names no target.
+    #[must_use]
+    pub fn with_host(host: &str) -> Self {
+        Self {
+            host: Some(TargetTriple(host.to_string())),
+            cargo_targets: CargoTargets::default(),
+        }
+    }
+
+    /// Returns the target that `name` stands for.
+    ///
+    /// Cargo ignores the space around a name, and takes `host-tuple` for the host.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the name is empty, or stands for a host that could not be detected.
+    pub fn target(&self, name: &str) -> eyre::Result<TargetTriple> {
+        match name.trim() {
+            "" => eyre::bail!("empty target name"),
+            "host-tuple" => self.host_target(),
+            name => Ok(TargetTriple(name.to_string())),
+        }
+    }
+
+    /// Returns the targets that `names` stand for, each once and in the order of its first name.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if [`Self::target`] does for one of the names.
+    pub fn targets(&self, names: &[String]) -> eyre::Result<Vec<TargetTriple>> {
+        let mut targets = Vec::new();
+        for name in names {
+            let target = self.target(name)?;
+            if !targets.contains(&target) {
+                targets.push(target);
+            }
+        }
+        Ok(targets)
+    }
+
+    /// Returns the host.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the host could not be detected.
+    pub fn host_target(&self) -> eyre::Result<TargetTriple> {
+        self.host
+            .clone()
+            .ok_or_eyre("the host target could not be detected")
+    }
+
+    /// Returns the targets Cargo builds for without a `--target` flag: those of its
+    /// configuration, or else the host.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if one of them is the host, which could not be detected.
+    pub fn default_targets(&self) -> eyre::Result<Vec<EffectiveTarget>> {
+        let CargoTargets {
+            names,
+            from_variable,
+        } = &self.cargo_targets;
+        let (triples, source) = if names.is_empty() {
+            (vec![self.host_target()?], TargetSource::Host)
+        } else if *from_variable {
+            (self.targets(names)?, TargetSource::CargoBuildTargetEnv)
+        } else {
+            (self.targets(names)?, TargetSource::CargoConfig)
+        };
+        Ok(triples
+            .into_iter()
+            .map(|triple| EffectiveTarget { triple, source })
+            .collect())
     }
 }
 
-/// Detect the host target triple via `rustc -vV`.
-///
-/// # Errors
-///
-/// Returns an error if `rustc` cannot be invoked or its output cannot be
-/// parsed.
-pub fn host_triple() -> eyre::Result<TargetTriple> {
-    let output = Command::new("rustc")
+/// Reads the host of the builds from `rustc -vV`.
+fn host_triple(toolchain: Option<&ToolchainOverride>) -> eyre::Result<TargetTriple> {
+    let output = crate::toolchain::rustc(toolchain)
         .arg("-vV")
         .output()
         .wrap_err("failed to invoke rustc to detect host target")?;

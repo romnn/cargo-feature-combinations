@@ -1,3 +1,5 @@
+use crate::target::{TargetEnvironment, TargetTriple};
+use color_eyre::eyre::WrapErr as _;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
 
@@ -123,50 +125,49 @@ impl TargetListPatch {
     }
 }
 
+/// The operations of a target-list patch, on the targets its names stand for.
 #[derive(Debug, Clone)]
 pub(crate) struct TargetListOps {
-    override_value: Option<Vec<String>>,
-    add: Vec<String>,
-    remove: Vec<String>,
+    override_value: Option<Vec<TargetTriple>>,
+    add: Vec<TargetTriple>,
+    remove: Vec<TargetTriple>,
 }
 
 impl TargetListOps {
     /// Apply operations while preserving declaration order.
     #[must_use]
-    pub(crate) fn apply_to(&self, base: &[String]) -> Vec<String> {
-        let mut out = self
-            .override_value
-            .clone()
-            .unwrap_or_else(|| dedup_ordered(base.iter().cloned()));
-        let remove: HashSet<&str> = self.remove.iter().map(String::as_str).collect();
-        out.retain(|value| !remove.contains(value.as_str()));
-        let mut existing: HashSet<String> = out.iter().cloned().collect();
-        out.extend(
-            self.add
-                .iter()
-                .filter(|value| existing.insert((*value).clone()))
-                .cloned(),
-        );
+    pub(crate) fn apply_to(&self, base: &[TargetTriple]) -> Vec<TargetTriple> {
+        let mut out = self.override_value.clone().unwrap_or_else(|| base.to_vec());
+        out.retain(|target| !self.remove.contains(target));
+        extend_ordered_unique(&mut out, &self.add);
         out
     }
 }
 
 /// Combine sibling target-list patches without losing declaration order.
+///
+/// `env` turns every name into its target first, so no operation compares two spellings of one
+/// target.
 pub(crate) fn combine_target_list_patches<'a>(
     name: &str,
     source_kind: &str,
     patches: impl IntoIterator<Item = (&'a str, &'a TargetListPatch)>,
+    env: &TargetEnvironment,
 ) -> color_eyre::eyre::Result<Option<TargetListOps>> {
     let mut any = false;
-    let mut override_value: Option<Vec<String>> = None;
+    let mut override_value: Option<Vec<TargetTriple>> = None;
     let mut add = Vec::new();
     let mut remove = Vec::new();
 
     for (expr, patch) in patches {
         any = true;
+        let targets = |names: &[String]| {
+            env.targets(names)
+                .wrap_err_with(|| format!("invalid `{name}` list in the {source_kind}"))
+        };
 
         if let Some(value) = patch.override_value() {
-            let value = dedup_ordered(value.iter().cloned());
+            let value = targets(value)?;
             match &override_value {
                 None => override_value = Some(value),
                 Some(existing) if *existing == value => {}
@@ -178,8 +179,8 @@ pub(crate) fn combine_target_list_patches<'a>(
             }
         }
 
-        extend_ordered_unique(&mut add, patch.add_values().iter().cloned());
-        extend_ordered_unique(&mut remove, patch.remove_values().iter().cloned());
+        extend_ordered_unique(&mut add, &targets(patch.add_values())?);
+        extend_ordered_unique(&mut remove, &targets(patch.remove_values())?);
     }
 
     Ok(any.then_some(TargetListOps {
@@ -189,21 +190,12 @@ pub(crate) fn combine_target_list_patches<'a>(
     }))
 }
 
-fn dedup_ordered(values: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    values
-        .into_iter()
-        .filter(|value| seen.insert(value.clone()))
-        .collect()
-}
-
-fn extend_ordered_unique(out: &mut Vec<String>, values: impl IntoIterator<Item = String>) {
-    let mut seen: HashSet<String> = out.iter().cloned().collect();
-    out.extend(
-        values
-            .into_iter()
-            .filter(|value| seen.insert(value.clone())),
-    );
+fn extend_ordered_unique(out: &mut Vec<TargetTriple>, targets: &[TargetTriple]) {
+    for target in targets {
+        if !out.contains(target) {
+            out.push(target.clone());
+        }
+    }
 }
 
 /// Patch operations for a list of feature sets (each represented as a set of strings).
@@ -433,6 +425,7 @@ where
 #[cfg(test)]
 mod test {
     use super::{FeatureSetVecPatch, StringSetPatch, TargetListPatch};
+    use crate::target::{TargetEnvironment, TargetTriple};
     use color_eyre::eyre;
     use color_eyre::eyre::OptionExt as _;
     use serde_json::json;
@@ -529,28 +522,38 @@ mod test {
         Ok(())
     }
 
-    #[test_util::test]
-    fn target_list_patch_array_is_ordered_override() -> eyre::Result<()> {
-        let patch: TargetListPatch = serde_json::from_value(json!(["b", "a", "b"]))?;
-
-        let ops = super::combine_target_list_patches("targets", "package config", [("", &patch)])?
-            .ok_or_eyre("patch present")?;
-
-        assert_eq!(ops.apply_to(&["base".to_string()]), vec!["b", "a"]);
-        Ok(())
+    fn targets(names: &[&str]) -> Vec<TargetTriple> {
+        names.iter().copied().map(TargetTriple::from).collect()
     }
 
     #[test_util::test]
-    fn target_list_patch_object_applies_in_declaration_order() -> eyre::Result<()> {
-        let patch: TargetListPatch =
-            serde_json::from_value(json!({ "remove": ["base"], "add": ["z", "a", "z"] }))?;
+    fn target_list_patch_array_is_ordered_override() -> eyre::Result<()> {
+        let patch: TargetListPatch = serde_json::from_value(json!(["b", "a", "b"]))?;
+        let env = TargetEnvironment::with_host("host");
 
-        let ops = super::combine_target_list_patches("targets", "package config", [("", &patch)])?
-            .ok_or_eyre("patch present")?;
+        let ops =
+            super::combine_target_list_patches("targets", "package config", [("", &patch)], &env)?
+                .ok_or_eyre("patch present")?;
+
+        assert_eq!(ops.apply_to(&targets(&["base"])), targets(&["b", "a"]));
+        Ok(())
+    }
+
+    /// A patch removes and adds the host under either of its names.
+    #[test_util::test]
+    fn target_list_patch_object_applies_in_declaration_order() -> eyre::Result<()> {
+        let patch: TargetListPatch = serde_json::from_value(
+            json!({ "remove": ["base", "host-tuple"], "add": ["z", "a", "z"] }),
+        )?;
+        let env = TargetEnvironment::with_host("host");
+
+        let ops =
+            super::combine_target_list_patches("targets", "package config", [("", &patch)], &env)?
+                .ok_or_eyre("patch present")?;
 
         assert_eq!(
-            ops.apply_to(&["base".to_string(), "kept".to_string()]),
-            vec!["kept", "z", "a"],
+            ops.apply_to(&targets(&["base", "host", "kept"])),
+            targets(&["kept", "z", "a"]),
         );
         Ok(())
     }
@@ -564,6 +567,7 @@ mod test {
             "targets",
             "workspace target override",
             [("cfg(a)", &a), ("cfg(b)", &b)],
+            &TargetEnvironment::with_host("host"),
         )
         .err()
         .ok_or_eyre("ordered overrides differ")?;

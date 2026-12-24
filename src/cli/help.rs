@@ -70,9 +70,7 @@ const HELP_TEXT: &str = indoc! {r#"
                                 many cores; reports results per target group. Falls
                                 back to serial for `run` and pruned summaries.
         --no-targets            Ignore configured target lists for this invocation
-                                and use Cargo's default single target (--target,
-                                then CARGO_BUILD_TARGET, then host). Alone, this
-                                collapses the run to that single target. Combined
+                                and leave the target to Cargo's defaults. Combined
                                 with an explicit --target <triple> it also lifts
                                 package-level `targets` constraints, running every
                                 selected package for that triple with a note per
@@ -257,8 +255,9 @@ const HELP_TEXT: &str = indoc! {r#"
       When `inherit = false` is set, patchable fields in that same section must not
       use `add`/`remove`.
     - `cfg(feature = "...")` predicates are not supported in target override keys.
-    - If `--target <triple>` or `CARGO_BUILD_TARGET` is set, it is used to select
-      matching target overrides (this also applies to `cargo fc matrix`).
+    - If `--target <triple>`, `CARGO_BUILD_TARGET`, or `build.target` in
+      `.cargo/config.toml` is set, it is used to select matching target overrides
+      (this also applies to `cargo fc matrix`).
 
     When using a cargo workspace, you can also exclude packages in your workspace `Cargo.toml`:
 

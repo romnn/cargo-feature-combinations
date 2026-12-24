@@ -36,10 +36,10 @@ The three states:
 | Value | Meaning |
 |---|---|
 | key missing | inherit the workspace target list |
-| `targets = []` | opt out of the workspace list; use the single effective target |
+| `targets = []` | opt out of the workspace list; build what Cargo builds by default |
 | `targets = ["…"]` | this package's own list (overrides, does not merge) |
 
-A package-level `targets` key is a capability statement, not just a sweep default: it also filters an explicit `--target <triple>`. A package whose own list does not admit the requested triple is skipped with a warning — for `targets = []`, any triple other than the package's single effective target — so running one configured target at a time keeps the same package coverage as the full sweep. To deliberately override, combine `--target` with `--no-targets`.
+A package-level `targets` key is a capability statement, not just a sweep default: it also filters an explicit `--target <triple>`. A package whose own list does not admit the requested triple is skipped with a warning — for `targets = []`, any triple Cargo would not build for by default — so running one configured target at a time keeps the same package coverage as the full sweep. To deliberately override, combine `--target` with `--no-targets`.
 
 `targets` only selects which targets are visited. The [`target.'cfg(...)'`]({{< ref "../configuration/per-target.md" >}}) overrides still shape the feature matrix for each concrete target.
 
@@ -50,24 +50,26 @@ For a command that supports targets, each package's target is resolved as:
 1. an explicit Cargo `--target <triple>` (replaces the workspace list for the run; a package-level `targets` still filters membership as described above),
 2. the package's `targets`,
 3. the workspace `targets`,
-4. `CARGO_BUILD_TARGET`,
+4. the target Cargo itself is configured for: `build.target` in a `--config` flag, `CARGO_BUILD_TARGET`, or `build.target` in `.cargo/config.toml`,
 5. the host target.
 
+If `build.target` is a list, each of its targets gets its own row. With `--no-targets`, or for a command that takes no `--target`, Cargo gets the list as it is and the plan follows its first target. `cargo fc` does not follow `include` in a Cargo config file.
+
 > [!WARNING]
-> **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To run a single target for one invocation, pass either flag:
+> **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To change that for one invocation, pass either flag:
 >
 > - **`--target <triple>`** replaces the workspace list, honoring package-level `targets` constraints.
-> - **`--no-targets`** ignores configured lists and falls back to Cargo's default single target.
+> - **`--no-targets`** ignores configured lists and leaves the target to Cargo's defaults.
 >
 > Combining both ignores package-level constraints too, forcing every selected package onto the explicit target.
 
 ## The host target runs as a plain build
 
-When a configured list names the host, `cargo fc` runs that target the way a bare `cargo check` would: no `--target` flag, and plain `cargo` as the [driver]({{< ref "drivers.md" >}}).
+When a configured list names the host, `cargo fc` runs that target the way a bare `cargo check` would: no `--target` flag, and plain `cargo` as the [driver]({{< ref "drivers.md" >}}). The host can be named by its triple or as `host-tuple`, as in Cargo, and with a `+toolchain` it is the host of that toolchain.
 
 The flag would change nothing about *what* is built — Cargo already defaults to the host — but it changes *where* and *how*. Output moves from `target/debug` into `target/<triple>/`, so an ordinary `cargo build` in the same workspace can reuse none of it, and Cargo stops applying `build.rustflags` to build scripts and proc macros, fingerprinting those units differently from every other build in that directory. Listing your host among `targets` would otherwise cost a second full copy of the host build.
 
-An `--aggregate-targets` invocation that groups the host with cross targets keeps every `--target`, the host's included — dropping one there would narrow what Cargo builds.
+An `--aggregate-targets` invocation that groups the host with cross targets keeps every `--target`, the host's included — dropping one there would narrow what Cargo builds. The host also keeps its `--target` if Cargo itself is configured for another target, which it would build otherwise.
 
 To build the host row under `target/<triple>/` like every other configured target — for uniform artifact paths in CI, or to keep `build.rustflags` off build scripts and proc macros — turn the omission off:
 

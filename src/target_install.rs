@@ -1,5 +1,6 @@
 //! Optional Rust target installation via rustup.
 
+use crate::cargo_config::is_target_file;
 use crate::plan::execution::ExecutionPlanSet;
 use crate::print_note;
 use crate::print_warning;
@@ -138,7 +139,8 @@ fn install_contexts(
     let mut contexts: Vec<InstallContext> = Vec::new();
 
     for plan in &plan_set.plans {
-        if &plan.target == host {
+        // rustup has no component for a custom target.
+        if &plan.target == host || is_target_file(plan.target.as_str()) {
             continue;
         }
         for package_plan in &plan.package_plans {
@@ -281,7 +283,7 @@ mod test {
             plans: targets
                 .iter()
                 .map(|target| ExecutionPlan {
-                    target: TargetTriple((*target).to_string()),
+                    target: TargetTriple::from(*target),
                     package_plans: packages
                         .iter()
                         .map(|package| PackageExecutionPlan {
@@ -300,7 +302,7 @@ mod test {
                 .collect(),
             show_pruned: false,
             show_target: targets.len() > 1,
-            host: Some(TargetTriple("host".to_string())),
+            host: Some(TargetTriple::from("host")),
         }
     }
 
@@ -384,12 +386,16 @@ mod test {
     }
 
     #[test_util::test]
-    fn install_contexts_skip_host_and_group_by_package_working_dir() -> eyre::Result<()> {
+    fn install_contexts_skip_uninstallable_targets_and_group_by_package_working_dir()
+    -> eyre::Result<()> {
         let package_a = package("a", "/workspace/a/Cargo.toml")?;
         let package_b = package("b", "/workspace/b/Cargo.toml")?;
-        let plan_set = plan_set(&["host", "wasm"], &[&package_a, &package_b]);
+        let plan_set = plan_set(
+            &["host", "wasm", "specs/board.json"],
+            &[&package_a, &package_b],
+        );
 
-        let contexts = install_contexts(&plan_set, &TargetTriple("host".to_string()))?;
+        let contexts = install_contexts(&plan_set, &TargetTriple::from("host"))?;
 
         assert_eq!(contexts.len(), 2);
         assert_eq!(contexts[0].working_dir, PathBuf::from("/workspace/a"));
@@ -402,9 +408,9 @@ mod test {
     #[test_util::test]
     fn missing_targets_filter_installed_without_reordering() {
         let candidates = vec![
-            TargetTriple("wasm".to_string()),
-            TargetTriple("windows".to_string()),
-            TargetTriple("darwin".to_string()),
+            TargetTriple::from("wasm"),
+            TargetTriple::from("windows"),
+            TargetTriple::from("darwin"),
         ];
         let installed = BTreeSet::from(["windows".to_string()]);
 

@@ -89,18 +89,6 @@ struct PruneTestResult {
     pruned: Vec<(Vec<String>, Vec<String>)>,
 }
 
-struct TestEnv;
-
-impl TargetEnvironment for TestEnv {
-    fn cargo_build_target(&self) -> Option<String> {
-        None
-    }
-
-    fn host_target(&self) -> eyre::Result<TargetTriple> {
-        Ok(TargetTriple("host".to_string()))
-    }
-}
-
 fn run_prune_test(features_toml: &str, settings: &str) -> eyre::Result<PruneTestResult> {
     let temp = dummy_crate(features_toml, settings)?;
     run_prune_in_dir(&temp)
@@ -554,7 +542,11 @@ fn resolve_and_prune(temp: &TempDir, matching_cfgs: &[&str]) -> eyre::Result<Pru
         eval.matches.insert(cfg.to_string());
     }
 
-    let config = resolve_config(&base, &TargetTriple("x".to_string()), &mut eval)?;
+    let config = resolve_config(
+        &base,
+        &TargetEnvironment::with_host("x").host_target()?,
+        &mut eval,
+    )?;
 
     let combos = pkg.feature_combinations(&config)?;
     let result = prune_with_resolved_features(combos, pkg, &config, false);
@@ -595,7 +587,7 @@ fn execute_and_prune(temp: &TempDir, matching_cfgs: &[&str]) -> eyre::Result<Pru
         target_decision_explicit: true,
     }];
     let ws = WorkspaceConfig::default();
-    let env = TestEnv;
+    let env = TargetEnvironment::with_host("host");
     let mut planning_eval = StubEval::default();
     let target_plans = build_target_plans(
         &selected,
@@ -626,7 +618,8 @@ fn execute_and_prune(temp: &TempDir, matching_cfgs: &[&str]) -> eyre::Result<Pru
         default_diagnostics_allowed: true,
         host: None,
         matrix: false,
-        locking_flags: &[],
+        planning_args: &[],
+        host_needs_target_flag: false,
         toolchain: None,
     };
     let plan_set = build_execution_plans(

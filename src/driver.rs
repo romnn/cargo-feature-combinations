@@ -1,6 +1,6 @@
 use crate::plan::execution::ExecutionPlanSet;
 use crate::print_warning;
-use crate::target::TargetTriple;
+use crate::target::{EffectiveTarget, TargetTriple};
 use color_eyre::eyre;
 use std::io;
 use std::process::{Command, Stdio};
@@ -19,8 +19,8 @@ const CROSS_TARGET_DRIVER: &str = "cargo-zigbuild";
 pub(crate) fn finalize_plan_drivers(plan_set: &mut ExecutionPlanSet) -> eyre::Result<()> {
     let default = DefaultDriver::resolve(plan_set);
     for plan in &mut plan_set.plans {
-        let fallback = default.for_target(&plan.target);
         for pp in &mut plan.package_plans {
+            let fallback = default.for_target(&pp.target);
             pp.driver = finalize_driver(pp.driver.as_deref(), fallback)?;
         }
     }
@@ -55,10 +55,11 @@ impl DefaultDriver {
             host: plan_set.host.clone(),
             cross_driver: None,
         };
-        let needs_cross_default = plan_set.plans.iter().any(|plan| {
-            default.needs_cross_driver(&plan.target)
-                && plan.package_plans.iter().any(|pp| pp.driver.is_none())
-        });
+        let needs_cross_default = plan_set
+            .plans
+            .iter()
+            .flat_map(|plan| &plan.package_plans)
+            .any(|pp| pp.driver.is_none() && default.needs_cross_driver(&pp.target));
         if needs_cross_default {
             default.cross_driver = match probe_driver(CROSS_TARGET_DRIVER) {
                 Ok(()) => Some(CROSS_TARGET_DRIVER.to_string()),
@@ -80,14 +81,16 @@ impl DefaultDriver {
 
     /// Whether `target` is a cross target that plain cargo cannot be trusted to
     /// build. An undetectable host answers `false` for every target.
-    fn needs_cross_driver(&self, target: &TargetTriple) -> bool {
-        self.host
-            .as_ref()
-            .is_some_and(|host| crate::target::is_cross(host, target))
+    fn needs_cross_driver(&self, target: &EffectiveTarget) -> bool {
+        !target.source.is_cargo_config()
+            && self
+                .host
+                .as_ref()
+                .is_some_and(|host| crate::target::is_cross(host, &target.triple))
     }
 
     /// The driver to fall back to for `target`, or `None` for plain cargo.
-    fn for_target(&self, target: &TargetTriple) -> Option<&str> {
+    fn for_target(&self, target: &EffectiveTarget) -> Option<&str> {
         if self.needs_cross_driver(target) {
             self.cross_driver.as_deref()
         } else {
@@ -164,34 +167,18 @@ fn normalize_driver(driver: &str) -> eyre::Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::{DefaultDriver, finalize_driver, probe_driver};
-    use crate::target::{self, TargetTriple};
+    use crate::package::test::effective_target;
+    use crate::target;
     use color_eyre::eyre;
-
-    struct DriverTestEnv {
-        host: Option<&'static str>,
-    }
-
-    impl target::TargetEnvironment for DriverTestEnv {
-        fn cargo_build_target(&self) -> Option<String> {
-            None
-        }
-
-        fn host_target(&self) -> eyre::Result<target::TargetTriple> {
-            let Some(host) = self.host else {
-                eyre::bail!("host failed");
-            };
-            Ok(target::TargetTriple(host.to_string()))
-        }
-    }
 
     #[test_util::test]
     fn default_driver_is_plain_cargo_for_the_host_target() {
         let default = DefaultDriver {
-            host: target::detect_host(&DriverTestEnv { host: Some("host") }),
+            host: Some(target::TargetTriple::from("host")),
             cross_driver: None,
         };
 
-        assert!(!default.needs_cross_driver(&TargetTriple("host".to_string())));
+        assert!(!default.needs_cross_driver(&effective_target("host")));
     }
 
     /// The host target keeps plain cargo even when the same run also plans a
@@ -200,18 +187,39 @@ mod tests {
     #[test_util::test]
     fn default_driver_is_per_target_not_per_run() {
         let default = DefaultDriver {
-            host: target::detect_host(&DriverTestEnv { host: Some("host") }),
+            host: Some(target::TargetTriple::from("host")),
             cross_driver: Some("cargo-zigbuild".to_string()),
         };
 
-        assert_eq!(default.for_target(&TargetTriple("host".to_string())), None);
+        assert_eq!(default.for_target(&effective_target("host")), None);
         assert_eq!(
-            default.for_target(&TargetTriple("wasm".to_string())),
+            default.for_target(&effective_target("wasm")),
             Some("cargo-zigbuild")
         );
 
-        assert!(!default.needs_cross_driver(&TargetTriple("host".to_string())));
-        assert!(default.needs_cross_driver(&TargetTriple("wasm".to_string())));
+        assert!(!default.needs_cross_driver(&effective_target("host")));
+        assert!(default.needs_cross_driver(&effective_target("wasm")));
+    }
+
+    /// A project whose own Cargo configuration names the target already builds
+    /// with plain Cargo.
+    #[test_util::test]
+    fn default_driver_is_plain_cargo_for_a_target_from_cargo_config() {
+        let default = DefaultDriver {
+            host: Some(target::TargetTriple::from("host")),
+            cross_driver: Some("cargo-zigbuild".to_string()),
+        };
+
+        for source in [
+            target::TargetSource::CargoConfig,
+            target::TargetSource::CargoConfigList,
+        ] {
+            let target = target::EffectiveTarget {
+                source,
+                ..effective_target("wasm")
+            };
+            assert_eq!(default.for_target(&target), None);
+        }
     }
 
     #[test_util::test]
@@ -250,12 +258,12 @@ mod tests {
     #[test_util::test]
     fn default_driver_falls_back_to_plain_cargo_when_host_detection_fails() {
         let default = DefaultDriver {
-            host: target::detect_host(&DriverTestEnv { host: None }),
+            host: None,
             cross_driver: Some("cargo-zigbuild".to_string()),
         };
 
-        assert!(!default.needs_cross_driver(&TargetTriple("wasm".to_string())));
-        assert_eq!(default.for_target(&TargetTriple("wasm".to_string())), None);
+        assert!(!default.needs_cross_driver(&effective_target("wasm")));
+        assert_eq!(default.for_target(&effective_target("wasm")), None);
     }
 
     #[test_util::test]
