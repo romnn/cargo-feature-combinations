@@ -1,10 +1,8 @@
-use crate::config::ResolvedEnv;
 use crate::target::TargetTriple;
 use crate::toolchain::ToolchainOverride;
 use cfg_expr::{Expression, Predicate};
 use color_eyre::eyre::{self, WrapErr};
 use std::collections::{HashMap, HashSet};
-use std::process::Command;
 
 /// Evaluate Cargo-style `cfg(...)` expressions for a specific target.
 ///
@@ -92,11 +90,8 @@ impl RustcCfgEvaluator {
         let key = target.as_str();
 
         if !self.cache.contains_key(key) {
-            let mut rustc = Command::new("rustc");
+            let mut rustc = crate::toolchain::rustc(self.toolchain.as_ref());
             rustc.args(["--print", "cfg", "--target", key]);
-            if let Some(toolchain) = &self.toolchain {
-                toolchain.apply_to(&mut rustc, &ResolvedEnv::default());
-            }
             // Custom targets are a nightly feature, which Cargo turns on in the same way.
             if crate::cargo_config::is_target_file(key) {
                 rustc.arg("-Zunstable-options");
@@ -239,24 +234,24 @@ impl CfgEvaluator for RustcCfgEvaluator {
 #[cfg(test)]
 mod test {
     use super::{CfgEvaluator, RustcCfgEvaluator};
-    use crate::target::{TargetTriple, host_triple};
+    use crate::target::{CargoTargets, TargetEnvironment, TargetTriple};
     use color_eyre::eyre;
 
     /// Real triples usable as an injected host and a cross target on any
     /// machine: both spellings ship in every rustc target list, and
     /// `rustc --print cfg` works without the target installed.
     fn linux_x86() -> TargetTriple {
-        TargetTriple("x86_64-unknown-linux-gnu".to_string())
+        TargetTriple::from("x86_64-unknown-linux-gnu")
     }
 
     fn linux_aarch64() -> TargetTriple {
-        TargetTriple("aarch64-unknown-linux-gnu".to_string())
+        TargetTriple::from("aarch64-unknown-linux-gnu")
     }
 
     #[test_util::test]
     fn matches_simple_true_for_target_arch() -> eyre::Result<()> {
         let mut eval = RustcCfgEvaluator::new(None, None);
-        let host = host_triple()?;
+        let host = TargetEnvironment::detect(None, CargoTargets::default()).host_target()?;
 
         // Host must match its own arch.
         let cfg_set = std::process::Command::new("rustc")

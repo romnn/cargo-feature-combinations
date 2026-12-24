@@ -21,7 +21,7 @@ use indoc::{formatdoc, indoc};
 use std::collections::HashSet;
 
 mod common;
-use common::{HostEnv, PairEval, metadata, single_crate};
+use common::{PairEval, metadata, single_crate};
 
 fn matrix_context(workspace_config: &WorkspaceConfig) -> PlanBuildContext<'_> {
     PlanBuildContext {
@@ -45,7 +45,7 @@ fn matrix_rows(
     meta: &cargo_metadata::Metadata,
     cli_target: Option<&str>,
     capability_allowed: bool,
-    env: &impl TargetEnvironment,
+    env: &TargetEnvironment,
     evaluator: &mut impl CfgEvaluator,
 ) -> eyre::Result<Vec<serde_json::Value>> {
     matrix_rows_opts(meta, cli_target, false, capability_allowed, env, evaluator)
@@ -58,7 +58,7 @@ fn matrix_rows_opts(
     cli_target: Option<&str>,
     force_cli_target: bool,
     capability_allowed: bool,
-    env: &impl TargetEnvironment,
+    env: &TargetEnvironment,
     evaluator: &mut impl CfgEvaluator,
 ) -> eyre::Result<Vec<serde_json::Value>> {
     let ws_config = meta.workspace_config()?;
@@ -138,7 +138,7 @@ fn no_configured_targets_matrix_includes_host_on_every_row() -> eyre::Result<()>
         b = []
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
@@ -168,7 +168,7 @@ fn package_targets_multiply_matrix_rows() -> eyre::Result<()> {
         targets = ["t-linux", "t-wasm"]
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
@@ -195,7 +195,7 @@ fn explicit_cli_target_overrides_workspace_lists() -> eyre::Result<()> {
         targets = ["t-linux", "t-wasm"]
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
     let rows = matrix_rows(&meta, Some("t-cli"), true, &env, &mut eval)?;
 
@@ -218,7 +218,7 @@ fn explicit_cli_target_skips_package_with_other_configured_targets() -> eyre::Re
         targets = ["t-linux", "t-wasm"]
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
 
     let rows = matrix_rows(&meta, Some("t-cli"), true, &env, &mut eval)?;
@@ -244,7 +244,7 @@ fn explicit_cli_target_honors_package_opt_out() -> eyre::Result<()> {
         targets = []
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
 
     let rows = matrix_rows(&meta, Some("t-cli"), true, &env, &mut eval)?;
@@ -273,7 +273,7 @@ fn no_targets_with_explicit_cli_target_forces_package_opt_out() -> eyre::Result<
         targets = []
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
 
     let rows = matrix_rows_opts(&meta, Some("t-cli"), true, true, &env, &mut eval)?;
@@ -294,7 +294,7 @@ fn package_opt_out_uses_host_target() -> eyre::Result<()> {
         targets = []
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
@@ -318,7 +318,7 @@ fn capability_denied_ignores_configured_targets() -> eyre::Result<()> {
         targets = ["t-linux", "t-wasm"]
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
     // Capability denied → configured lists ignored, single host target.
     let rows = matrix_rows(&meta, None, false, &env, &mut eval)?;
@@ -348,7 +348,7 @@ fn target_override_changes_feature_rows_per_target() -> eyre::Result<()> {
         exclude_features = { add = ["a"] }
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::matching("t-linux", r#"cfg(target_os = "linux")"#);
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
@@ -384,7 +384,7 @@ fn matrix_user_fields_are_nested_under_metadata() -> eyre::Result<()> {
         kind = "ci"
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
@@ -444,7 +444,7 @@ fn workspace_targets_multiply_matrix_rows() -> eyre::Result<()> {
         targets = ["ws-a", "ws-b"]
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
@@ -482,7 +482,7 @@ fn package_targets_override_workspace_targets() -> eyre::Result<()> {
         .write_str("pub fn x() {}\n")?;
 
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::default();
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
@@ -517,7 +517,7 @@ fn workspace_target_override_excludes_package_for_matching_target() -> eyre::Res
     }
 
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::matching("t-wasm", r#"cfg(target_arch = "wasm32")"#);
     let rows = matrix_rows(&meta, None, true, &env, &mut eval)?;
 
@@ -565,7 +565,7 @@ fn unavailable_target_with_override_fails_clearly() -> eyre::Result<()> {
         })
         .collect();
     let base_exclude = meta.base_workspace_exclude_packages()?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = cargo_feature_combinations::cfg_eval::RustcCfgEvaluator::new(None, None);
 
     let target_plans = build_target_plans(

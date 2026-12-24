@@ -109,6 +109,18 @@ impl ToolchainOverride {
     }
 }
 
+/// Starts a call of the `rustc` the builds use, which is the one of `toolchain` if there is one.
+///
+/// Every question cargo-fc has for `rustc` starts here, so the host and the cfg values of a
+/// target are those the builds see.
+pub(crate) fn rustc(toolchain: Option<&ToolchainOverride>) -> Command {
+    let mut rustc = Command::new("rustc");
+    if let Some(toolchain) = toolchain {
+        toolchain.apply_to(&mut rustc, &ResolvedEnv::default());
+    }
+    rustc
+}
+
 /// Split a leading `+toolchain` off `args` and resolve it.
 ///
 /// The token is only removed once it resolved, so a setup without rustup keeps
@@ -133,7 +145,7 @@ pub(crate) fn take_override(
 
 #[cfg(test)]
 mod test {
-    use super::{ToolchainOverride, ToolchainResolver, take_override};
+    use super::{ToolchainOverride, ToolchainResolver, rustc, take_override};
     use crate::config::ResolvedEnv;
     use color_eyre::eyre;
     use similar_asserts::assert_eq as sim_assert_eq;
@@ -250,6 +262,22 @@ mod test {
             env.get(OsStr::new("CARGO")),
             Some(&Some(OsStr::new("/toolchains/nightly/bin/cargo")))
         );
+    }
+
+    /// `rustc` answers for the toolchain of the builds, and for the default one without it.
+    #[test_util::test]
+    fn rustc_is_the_one_of_the_toolchain_override() {
+        let toolchain = toolchain_override();
+
+        let pinned = rustc(Some(&toolchain));
+        let default = rustc(None);
+
+        sim_assert_eq!(pinned.get_program(), "rustc");
+        sim_assert_eq!(
+            child_env(&pinned).get(OsStr::new("RUSTUP_TOOLCHAIN")),
+            Some(&Some(OsStr::new("nightly")))
+        );
+        sim_assert_eq!(child_env(&default), BTreeMap::new());
     }
 
     #[test_util::test]

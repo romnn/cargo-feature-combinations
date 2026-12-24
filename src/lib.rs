@@ -64,7 +64,7 @@ use package::FeatureCombinationError;
 use runner::{ExitCode, print_feature_combination_error};
 use std::path::PathBuf;
 use std::process;
-use target::RustcTargetEnvironment;
+use target::TargetEnvironment;
 use workspace::Workspace;
 
 /// Yellow+bold color spec used by the [`print_warning!`] macro.
@@ -341,17 +341,18 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         &selected,
     );
 
-    let env = RustcTargetEnvironment {
-        cargo_targets: cargo_config.default_targets(&prepared.config_args, &cwd, &alias_env),
-    };
-    let host = target::detect_host(&env);
     // Taken off the forwarded args, because a `+toolchain` reaching the child is a
     // hard error there: `$CARGO` names a toolchain-pinned binary, and only
     // rustup's proxy ever understands the token.
     let mut cargo_args: Vec<&str> = prepared.args.iter().map(String::as_str).collect();
     let toolchain_name = cli::rustup_toolchain(&cargo_args);
     let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
-    let mut evaluator = RustcCfgEvaluator::new(host.clone(), toolchain.clone());
+    // The builds run on that toolchain, so its `rustc` says what the host is.
+    let env = TargetEnvironment::detect(
+        toolchain.as_ref(),
+        cargo_config.default_targets(&prepared.config_args, &cwd, &alias_env),
+    );
+    let mut evaluator = RustcCfgEvaluator::new(env.host.clone(), toolchain.clone());
     let base_exclude = validated_base_exclude_packages(&metadata, &ws_config, ws_key)?;
 
     let target_plans = plan::targets::build_target_plans(
@@ -378,10 +379,10 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         cli_env_remove: &options.env_remove,
         default_diagnostics_allowed: !matrix
             && cli::builtin_diagnostics_safe(tokens.resolved.or(tokens.raw)),
-        host,
+        host: env.host.clone(),
         matrix,
         planning_args: &planning_args,
-        host_needs_target_flag: !env.cargo_targets.is_empty(),
+        host_needs_target_flag: !env.cargo_targets.names.is_empty(),
         toolchain: toolchain.as_ref(),
     };
 
@@ -730,7 +731,7 @@ mod test {
             plans: targets
                 .iter()
                 .map(|target| {
-                    let target = target::TargetTriple((*target).to_string());
+                    let target = target::TargetTriple::from(*target);
                     plan::execution::ExecutionPlan {
                         target: target.clone(),
                         package_plans: vec![plan::execution::PackageExecutionPlan {
@@ -1022,11 +1023,11 @@ mod test {
             ..config::ResolvedFlags::default()
         };
         let plan = |triple: &str, driver: Option<&str>| plan::execution::ExecutionPlan {
-            target: target::TargetTriple(triple.to_string()),
+            target: target::TargetTriple::from(triple),
             package_plans: vec![plan::execution::PackageExecutionPlan {
                 package: &package,
                 target: target::EffectiveTarget {
-                    triple: target::TargetTriple(triple.to_string()),
+                    triple: target::TargetTriple::from(triple),
                     source: target::TargetSource::WorkspaceConfig,
                 },
                 combinations: Vec::new(),

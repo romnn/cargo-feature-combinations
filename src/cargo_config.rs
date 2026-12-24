@@ -5,7 +5,7 @@
 
 use crate::config::ResolvedEnv;
 use crate::print_warning;
-use crate::target::{EffectiveTarget, TargetSource, TargetTriple};
+use crate::target::CargoTargets;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::io;
@@ -121,8 +121,7 @@ impl CargoConfig {
             .filter_map(move |file| file.alias.get(name).cloned())
     }
 
-    /// The targets Cargo builds for when a command names none, or an empty list
-    /// if that is the host.
+    /// The targets Cargo builds for when a command names none, as its configuration spells them.
     ///
     /// `config_args` holds the values of Cargo's `--config` flags, each a TOML `key = value` or
     /// the path of a file, and `env` resolves `CARGO_BUILD_TARGET`.
@@ -131,7 +130,7 @@ impl CargoConfig {
         config_args: &[String],
         cwd: &Path,
         env: &ResolvedEnv,
-    ) -> Vec<EffectiveTarget> {
+    ) -> CargoTargets {
         let files = self
             .files
             .iter()
@@ -150,28 +149,19 @@ impl CargoConfig {
             .effective_var("CARGO_BUILD_TARGET")
             .and_then(|variable| variable.into_string().ok());
         let Some(resolved) = StringList::resolve(files, args, variable) else {
-            return Vec::new();
+            return CargoTargets::default();
         };
 
-        let source = if resolved.from_variable {
-            TargetSource::CargoBuildTargetEnv
-        } else {
-            TargetSource::CargoConfig
-        };
-        let targets = match resolved.value {
+        let mut names = match resolved.value {
             StringList::List(targets) => targets,
             StringList::Str(target) => vec![target],
         };
-        let mut effective = Vec::<EffectiveTarget>::new();
-        for target in targets {
-            let triple = TargetTriple(target.trim().to_string());
-            if !triple.as_str().is_empty()
-                && !effective.iter().any(|target| target.triple == triple)
-            {
-                effective.push(EffectiveTarget { triple, source });
-            }
+        // Cargo reports an empty name once it runs.
+        names.retain(|name| !name.trim().is_empty());
+        CargoTargets {
+            names,
+            from_variable: resolved.from_variable,
         }
-        effective
     }
 }
 
@@ -257,7 +247,6 @@ fn cargo_home() -> Option<PathBuf> {
 mod tests {
     use super::CargoConfig;
     use crate::config::{EnvValue, ResolvedEnv};
-    use crate::target::TargetSource;
     use assert_fs::TempDir;
     use assert_fs::prelude::*;
     use color_eyre::eyre;
@@ -273,10 +262,10 @@ mod tests {
         args: &'static [&'static str],
         /// `CARGO_BUILD_TARGET`.
         variable: Option<&'static str>,
-        /// The targets, with paths below the directory that holds `outer` starting at `/outer`.
+        /// The names, with paths below the directory that holds `outer` starting at `/outer`.
         targets: &'static [&'static str],
-        /// The source of every target.
-        source: TargetSource,
+        /// Whether the variable alone names them.
+        from_variable: bool,
     }
 
     /// Nothing defines a target, so Cargo builds for the host.
@@ -286,7 +275,7 @@ mod tests {
         args: &[],
         variable: None,
         targets: &[],
-        source: TargetSource::CargoConfig,
+        from_variable: false,
     };
 
     #[test_util::test]
@@ -311,13 +300,13 @@ mod tests {
                 outer: r#"build.target = "outer""#,
                 variable: Some("variable"),
                 targets: &["variable"],
-                source: TargetSource::CargoBuildTargetEnv,
+                from_variable: true,
                 ..HOST
             },
             Case {
                 variable: Some("variable"),
                 targets: &["variable"],
-                source: TargetSource::CargoBuildTargetEnv,
+                from_variable: true,
                 ..HOST
             },
             // An empty variable adds nothing to an array.
@@ -342,14 +331,14 @@ mod tests {
                 targets: &["second"],
                 ..HOST
             },
-            // Arrays join from the farthest file to the last argument, each target once.
+            // Arrays join from the farthest file to the last argument.
             // The variable's words extend them.
             Case {
                 outer: r#"build.target = ["a", "b"]"#,
                 inner: r#"build.target = ["b", "c"]"#,
                 args: &[r#"build.target = ["d"]"#, r#"build.target = ["e"]"#],
                 variable: Some("f a g"),
-                targets: &["a", "b", "c", "d", "e", "f", "g"],
+                targets: &["a", "b", "b", "c", "d", "e", "f", "a", "g"],
                 ..HOST
             },
             // The variable extends an array that only an argument defines.
@@ -386,7 +375,7 @@ mod tests {
             Case {
                 variable: Some("specs/board.json"),
                 targets: &["specs/board.json"],
-                source: TargetSource::CargoBuildTargetEnv,
+                from_variable: true,
                 ..HOST
             },
         ];
@@ -412,15 +401,13 @@ mod tests {
                 "{} / {} / {args:?} / {:?}",
                 case.outer, case.inner, case.variable
             );
-            let triples: Vec<String> = targets
+            let names: Vec<String> = targets
+                .names
                 .iter()
-                .map(|target| target.triple.as_str().replace(&root, "").replace('\\', "/"))
+                .map(|name| name.replace(&root, "").replace('\\', "/"))
                 .collect();
-            sim_assert_eq!(triples, case.targets, "{sources}");
-            assert!(
-                targets.iter().all(|target| target.source == case.source),
-                "{sources}"
-            );
+            sim_assert_eq!(names, case.targets, "{sources}");
+            sim_assert_eq!(targets.from_variable, case.from_variable, "{sources}");
         }
         Ok(())
     }

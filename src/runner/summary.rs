@@ -408,15 +408,12 @@ mod test {
     fn summary_target_field_prefix() {
         sim_assert_eq!(SummaryTarget::Hidden.field_prefix(), "");
         sim_assert_eq!(
-            SummaryTarget::Single(TargetTriple("t-a".to_string())).field_prefix(),
+            SummaryTarget::Single(TargetTriple::from("t-a")).field_prefix(),
             "target = t-a, "
         );
         sim_assert_eq!(
-            SummaryTarget::Group(vec![
-                TargetTriple("t-a".to_string()),
-                TargetTriple("t-b".to_string()),
-            ])
-            .field_prefix(),
+            SummaryTarget::Group(vec![TargetTriple::from("t-a"), TargetTriple::from("t-b"),])
+                .field_prefix(),
             "targets = [t-a, t-b], "
         );
     }

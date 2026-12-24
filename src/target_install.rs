@@ -283,7 +283,7 @@ mod test {
             plans: targets
                 .iter()
                 .map(|target| ExecutionPlan {
-                    target: TargetTriple((*target).to_string()),
+                    target: TargetTriple::from(*target),
                     package_plans: packages
                         .iter()
                         .map(|package| PackageExecutionPlan {
@@ -302,7 +302,7 @@ mod test {
                 .collect(),
             show_pruned: false,
             show_target: targets.len() > 1,
-            host: Some(TargetTriple("host".to_string())),
+            host: Some(TargetTriple::from("host")),
         }
     }
 
@@ -395,7 +395,7 @@ mod test {
             &[&package_a, &package_b],
         );
 
-        let contexts = install_contexts(&plan_set, &TargetTriple("host".to_string()))?;
+        let contexts = install_contexts(&plan_set, &TargetTriple::from("host"))?;
 
         assert_eq!(contexts.len(), 2);
         assert_eq!(contexts[0].working_dir, PathBuf::from("/workspace/a"));
@@ -408,9 +408,9 @@ mod test {
     #[test_util::test]
     fn missing_targets_filter_installed_without_reordering() {
         let candidates = vec![
-            TargetTriple("wasm".to_string()),
-            TargetTriple("windows".to_string()),
-            TargetTriple("darwin".to_string()),
+            TargetTriple::from("wasm"),
+            TargetTriple::from("windows"),
+            TargetTriple::from("darwin"),
         ];
         let installed = BTreeSet::from(["windows".to_string()]);
 

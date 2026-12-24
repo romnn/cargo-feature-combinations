@@ -1,5 +1,5 @@
 use crate::cfg_eval::CfgEvaluator;
-use crate::target::TargetTriple;
+use crate::target::{TargetEnvironment, TargetTriple};
 use color_eyre::eyre::{self, WrapErr};
 use std::collections::{BTreeMap, HashSet};
 
@@ -83,7 +83,7 @@ pub(crate) struct ResolvePolicy {
 
 #[derive(Debug, Clone)]
 pub(crate) struct TargetListResolution {
-    pub(crate) targets: Vec<String>,
+    pub(crate) targets: Vec<TargetTriple>,
     pub(crate) patched: bool,
     pub(crate) package_touched: bool,
 }
@@ -136,18 +136,14 @@ impl Chain<'_> {
 
     pub(crate) fn targets_list(
         &self,
-        workspace_base: &[String],
+        env: &TargetEnvironment,
     ) -> eyre::Result<TargetListResolution> {
         let start = inheritance_start(&self.layers);
-        let mut targets = if start == 0 {
-            workspace_base.to_vec()
-        } else {
-            Vec::new()
-        };
+        let mut targets = Vec::new();
         let mut patched = start != 0;
         let mut package_touched = false;
         for layer in self.layers.get(start..).unwrap_or(&[]) {
-            if let Some(ops) = combine_target_patches("targets", layer, |view| view.targets)? {
+            if let Some(ops) = combine_target_patches("targets", layer, |view| view.targets, env)? {
                 targets = ops.apply_to(&targets);
                 patched = true;
                 package_touched = package_touched || layer.scope.is_package();
@@ -464,6 +460,7 @@ fn combine_target_patches(
     name: &str,
     layer: &Layer<'_>,
     get: impl Fn(ScopeView<'_>) -> Option<&TargetListPatch>,
+    env: &TargetEnvironment,
 ) -> eyre::Result<Option<TargetListOps>> {
     combine_target_list_patches(
         name,
@@ -472,6 +469,7 @@ fn combine_target_patches(
             .entries
             .iter()
             .filter_map(|(expr, view)| get(*view).map(|patch| (*expr, patch))),
+        env,
     )
 }
 
@@ -1115,7 +1113,7 @@ mod tests {
 
         let resolved = resolve_config(
             &config,
-            &TargetTriple("x86_64-unknown-linux-gnu".to_string()),
+            &TargetTriple::from("x86_64-unknown-linux-gnu"),
             &mut MatchAll,
         )?;
 
@@ -1144,7 +1142,7 @@ mod tests {
 
         let resolved = resolve_config(
             &config,
-            &TargetTriple("x86_64-unknown-linux-gnu".to_string()),
+            &TargetTriple::from("x86_64-unknown-linux-gnu"),
             &mut MatchAll,
         )?;
 
@@ -1196,7 +1194,7 @@ mod tests {
 
         let resolved = resolve_config(
             &config,
-            &TargetTriple("x86_64-unknown-linux-gnu".to_string()),
+            &TargetTriple::from("x86_64-unknown-linux-gnu"),
             &mut MatchAll,
         )?;
 
@@ -1231,7 +1229,7 @@ mod tests {
 
         let resolved = resolve_config(
             &config,
-            &TargetTriple("x86_64-unknown-linux-gnu".to_string()),
+            &TargetTriple::from("x86_64-unknown-linux-gnu"),
             &mut MatchAll,
         )?;
 
@@ -1263,7 +1261,7 @@ mod tests {
 
         let resolved = resolve_config(
             &config,
-            &TargetTriple("x86_64-unknown-linux-gnu".to_string()),
+            &TargetTriple::from("x86_64-unknown-linux-gnu"),
             &mut MatchAll,
         )?;
 

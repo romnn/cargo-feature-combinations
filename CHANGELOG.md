@@ -46,7 +46,9 @@
   Cargo, not `cargo-zigbuild` (#61).
 - A `targets` list that names the host builds for the host even if
   `CARGO_BUILD_TARGET` or `build.target` names another target (#61).
-- `--target host-tuple` is now planned as the host (#61).
+- `host-tuple` now stands for the host wherever a target is named, in `--target`,
+  a `targets` list or `build.target`, and with a `+toolchain` the host is that
+  toolchain's (#61).
 - `--config` flags that configure the builds now also apply to the
   `cargo metadata` and `cargo tree` calls before them (#61).
 - An alias that starts with a global flag, such as `quiet = "--quiet lint"`, is

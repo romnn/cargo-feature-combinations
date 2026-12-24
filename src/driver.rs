@@ -171,27 +171,10 @@ mod tests {
     use crate::target;
     use color_eyre::eyre;
 
-    struct DriverTestEnv {
-        host: Option<&'static str>,
-    }
-
-    impl target::TargetEnvironment for DriverTestEnv {
-        fn cargo_targets(&self) -> Vec<target::EffectiveTarget> {
-            Vec::new()
-        }
-
-        fn host_target(&self) -> eyre::Result<target::TargetTriple> {
-            let Some(host) = self.host else {
-                eyre::bail!("host failed");
-            };
-            Ok(target::TargetTriple(host.to_string()))
-        }
-    }
-
     #[test_util::test]
     fn default_driver_is_plain_cargo_for_the_host_target() {
         let default = DefaultDriver {
-            host: target::detect_host(&DriverTestEnv { host: Some("host") }),
+            host: Some(target::TargetTriple::from("host")),
             cross_driver: None,
         };
 
@@ -204,7 +187,7 @@ mod tests {
     #[test_util::test]
     fn default_driver_is_per_target_not_per_run() {
         let default = DefaultDriver {
-            host: target::detect_host(&DriverTestEnv { host: Some("host") }),
+            host: Some(target::TargetTriple::from("host")),
             cross_driver: Some("cargo-zigbuild".to_string()),
         };
 
@@ -223,7 +206,7 @@ mod tests {
     #[test_util::test]
     fn default_driver_is_plain_cargo_for_a_target_from_cargo_config() {
         let default = DefaultDriver {
-            host: Some(target::TargetTriple("host".to_string())),
+            host: Some(target::TargetTriple::from("host")),
             cross_driver: Some("cargo-zigbuild".to_string()),
         };
 
@@ -275,7 +258,7 @@ mod tests {
     #[test_util::test]
     fn default_driver_falls_back_to_plain_cargo_when_host_detection_fails() {
         let default = DefaultDriver {
-            host: target::detect_host(&DriverTestEnv { host: None }),
+            host: None,
             cross_driver: Some("cargo-zigbuild".to_string()),
         };
 

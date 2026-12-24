@@ -2,6 +2,7 @@
 
 use assert_fs::TempDir;
 use assert_fs::prelude::*;
+use cargo_feature_combinations::target::{CargoTargets, TargetEnvironment};
 use color_eyre::eyre;
 use similar_asserts::assert_eq as sim_assert_eq;
 use std::process::{Command, Output};
@@ -130,6 +131,36 @@ fn plan_follows_the_target_from_cargo_config() -> eyre::Result<()> {
     sim_assert_eq!(rows(&package, &["--config", &flag, "matrix"])?, linux);
     let variable = format!("CARGO_BUILD_TARGET={LINUX}");
     sim_assert_eq!(rows(&package, &["matrix", "--env", &variable])?, linux);
+    Ok(())
+}
+
+/// The host is one target under both of its names, and `cfg(cross)` holds for neither.
+#[test_util::test]
+fn host_is_one_target_under_both_of_its_names() -> eyre::Result<()> {
+    let host = TargetEnvironment::detect(None, CargoTargets::default())
+        .host_target()?
+        .to_string();
+    let other = if host == LINUX { WINDOWS } else { LINUX };
+    let package = package(
+        "cfg(windows)",
+        &indoc::formatdoc! {r#"
+            targets = ["host-tuple", "{host}", "{other}"]
+            exclude_features = ["foo", "tls"]
+            [package.metadata.cargo-fc.target.'cfg(cross)']
+            exclude_features = {{ add = ["ring"] }}
+        "#},
+    )?;
+    let on_host = ["", "ring"].map(|set| (host.clone(), set.to_string()));
+
+    sim_assert_eq!(
+        rows(&package, &["matrix"])?,
+        [&on_host[..], &[(other.to_string(), String::new())]].concat()
+    );
+    sim_assert_eq!(
+        rows(&package, &["matrix", "--target", "host-tuple"])?,
+        on_host
+    );
+    sim_assert_eq!(rows(&package, &["matrix", "--target", &host])?, on_host);
     Ok(())
 }
 

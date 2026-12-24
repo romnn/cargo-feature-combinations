@@ -6,7 +6,7 @@ use cargo_feature_combinations::config::{FlagConfig, ResolvedFlags, WorkspaceCon
 use cargo_feature_combinations::implication::prune_with_resolved_features;
 use cargo_feature_combinations::plan::execution::{PlanBuildContext, build_execution_plans};
 use cargo_feature_combinations::plan::targets::build_target_plans;
-use cargo_feature_combinations::target::{EffectiveTarget, TargetEnvironment, TargetTriple};
+use cargo_feature_combinations::target::{TargetEnvironment, TargetTriple};
 use cargo_feature_combinations::{CfgEvaluator, Package as _, ResolvedFeatures, resolve_config};
 use color_eyre::eyre::{self, OptionExt};
 use similar_asserts::assert_eq as sim_assert_eq;
@@ -87,18 +87,6 @@ fn dummy_crate_with_dep_in(
 struct PruneTestResult {
     kept: Vec<Vec<String>>,
     pruned: Vec<(Vec<String>, Vec<String>)>,
-}
-
-struct TestEnv;
-
-impl TargetEnvironment for TestEnv {
-    fn cargo_targets(&self) -> Vec<EffectiveTarget> {
-        Vec::new()
-    }
-
-    fn host_target(&self) -> eyre::Result<TargetTriple> {
-        Ok(TargetTriple("host".to_string()))
-    }
 }
 
 fn run_prune_test(features_toml: &str, settings: &str) -> eyre::Result<PruneTestResult> {
@@ -554,7 +542,11 @@ fn resolve_and_prune(temp: &TempDir, matching_cfgs: &[&str]) -> eyre::Result<Pru
         eval.matches.insert(cfg.to_string());
     }
 
-    let config = resolve_config(&base, &TargetTriple("x".to_string()), &mut eval)?;
+    let config = resolve_config(
+        &base,
+        &TargetEnvironment::with_host("x").host_target()?,
+        &mut eval,
+    )?;
 
     let combos = pkg.feature_combinations(&config)?;
     let result = prune_with_resolved_features(combos, pkg, &config, false);
@@ -595,7 +587,7 @@ fn execute_and_prune(temp: &TempDir, matching_cfgs: &[&str]) -> eyre::Result<Pru
         target_decision_explicit: true,
     }];
     let ws = WorkspaceConfig::default();
-    let env = TestEnv;
+    let env = TargetEnvironment::with_host("host");
     let mut planning_eval = StubEval::default();
     let target_plans = build_target_plans(
         &selected,

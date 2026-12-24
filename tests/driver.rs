@@ -19,14 +19,14 @@ use indoc::indoc;
 use std::collections::HashMap;
 
 mod common;
-use common::{HostEnv, PairEval, metadata, single_crate};
+use common::{PairEval, metadata, single_crate};
 
 /// Resolve the config-level driver per target triple for the given command,
 /// keyed by triple, for the single package in `meta`.
 fn drivers_by_target(
     meta: &cargo_metadata::Metadata,
     command: Option<&str>,
-    env: &impl TargetEnvironment,
+    env: &TargetEnvironment,
     evaluator: &mut impl CfgEvaluator,
 ) -> eyre::Result<HashMap<String, Option<String>>> {
     let ws_config: WorkspaceConfig = meta.workspace_config()?;
@@ -101,7 +101,7 @@ fn target_scoped_driver_resolves_only_for_its_target() -> eyre::Result<()> {
         driver = "cross"
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
     let mut eval = PairEval::matching("t-wasm", r#"cfg(target_arch = "wasm32")"#);
 
     let drivers = drivers_by_target(&meta, Some("build"), &env, &mut eval)?;
@@ -133,7 +133,7 @@ fn subcommand_driver_overrides_package_driver_for_that_command() -> eyre::Result
         driver = "cargo"
     "#})?;
     let meta = metadata(&temp)?;
-    let env = HostEnv("host-triple");
+    let env = TargetEnvironment::with_host("host-triple");
 
     let mut eval = PairEval::default();
     let test_drivers = drivers_by_target(&meta, Some("test"), &env, &mut eval)?;

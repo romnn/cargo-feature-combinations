@@ -6,6 +6,7 @@
 
 use assert_fs::TempDir;
 use assert_fs::prelude::*;
+use cargo_feature_combinations::target::{CargoTargets, TargetEnvironment};
 use color_eyre::eyre;
 use indoc::{formatdoc, indoc};
 use similar_asserts::assert_eq as sim_assert_eq;
@@ -346,7 +347,9 @@ fn wrapper_alias_outside_workspace_uses_cargo_fc_manifest() -> eyre::Result<()> 
 /// Without `--target`, Cargo would build its configured targets under the name of another one.
 #[test_util::test]
 fn every_row_names_its_target_beside_a_target_from_cargo_config() -> eyre::Result<()> {
-    let host = cargo_feature_combinations::target::host_triple()?.0;
+    let host = TargetEnvironment::detect(None, CargoTargets::default())
+        .host_target()?
+        .to_string();
     let fixture = Fixture::new()?;
     let ws = fixture.path("ws")?;
     let targets = |args: &[&str]| -> eyre::Result<Vec<Option<String>>> {
@@ -372,20 +375,31 @@ fn every_row_names_its_target_beside_a_target_from_cargo_config() -> eyre::Resul
         ]
     );
 
-    // A cargo-fc list that names the host wins over Cargo's configuration.
+    // A cargo-fc list that names the host, in either way, wins over Cargo's configuration.
     fixture.write_alias_config(r#"build.target = "wasm32-unknown-unknown""#)?;
-    fixture
-        .temp
-        .child("ws/Cargo.toml")
-        .write_str(&formatdoc! {r#"
-            [workspace]
-            members = ["crates/a", "crates/deep/nested/b"]
-            resolver = "2"
+    for name in [host.as_str(), "host-tuple"] {
+        fixture
+            .temp
+            .child("ws/Cargo.toml")
+            .write_str(&formatdoc! {r#"
+                [workspace]
+                members = ["crates/a", "crates/deep/nested/b"]
+                resolver = "2"
 
-            [workspace.metadata.cargo-fc]
-            targets = ["{host}"]
-        "#})?;
-    sim_assert_eq!(targets(&[])?, vec![Some(host)]);
+                [workspace.metadata.cargo-fc]
+                targets = ["{name}"]
+            "#})?;
+        sim_assert_eq!(targets(&[])?, vec![Some(host.clone())]);
+    }
+
+    // Cargo builds for the host by itself once its configuration names no other target, and a
+    // flag from the command line stays as typed.
+    fixture.write_alias_config("")?;
+    sim_assert_eq!(targets(&[])?, vec![None]);
+    sim_assert_eq!(
+        targets(&["--target", "host-tuple"])?,
+        vec![Some("host-tuple".to_string())]
+    );
     Ok(())
 }
 
