@@ -39,7 +39,7 @@ The three states:
 | `targets = []` | opt out of the workspace list; use the single effective target |
 | `targets = ["…"]` | this package's own list (overrides, does not merge) |
 
-A package-level `targets` key is a capability statement, not just a sweep default: it also filters an explicit `--target <triple>`. A package whose own list does not admit the requested triple is skipped with a warning — for `targets = []`, any triple other than the package's single effective target — so running one configured target at a time keeps the same package coverage as the full sweep. To deliberately override, combine `--target` with `--no-targets`.
+A package-level `targets` key is a capability statement, not just a sweep default: it also filters an explicit `--target <triple>`. A package whose own list does not admit the requested triple is skipped with a warning — for `targets = []`, any triple Cargo would not build for by default — so running one configured target at a time keeps the same package coverage as the full sweep. To deliberately override, combine `--target` with `--no-targets`.
 
 `targets` only selects which targets are visited. The [`target.'cfg(...)'`]({{< ref "../configuration/per-target.md" >}}) overrides still shape the feature matrix for each concrete target.
 
@@ -53,7 +53,7 @@ For a command that supports targets, each package's target is resolved as:
 4. the target Cargo itself is configured for: `build.target` in a `--config` flag, `CARGO_BUILD_TARGET`, or `build.target` in `.cargo/config.toml`,
 5. the host target.
 
-If `build.target` is a list, each of its targets gets its own row. `cargo fc` does not follow `include` in a Cargo config file.
+If `build.target` is a list, each of its targets gets its own row. With `--no-targets`, or for a command that takes no `--target`, Cargo builds the whole list at once and the plan follows its first target. `cargo fc` does not follow `include` in a Cargo config file.
 
 > [!WARNING]
 > **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To run a single target for one invocation, pass either flag:

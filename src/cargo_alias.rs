@@ -216,15 +216,11 @@ fn resolve_alias(
     env_var: impl Fn(&str) -> Option<String>,
 ) -> Option<Vec<String>> {
     let key = format!("CARGO_ALIAS_{}", name.to_uppercase().replace('-', "_"));
-    let env_value = env_var(&key).map(StringList::Str);
-    match (file_value.cloned(), env_value) {
-        (Some(StringList::List(mut list)), Some(env_value)) => {
-            list.extend(env_value.into_tokens());
-            Some(list)
-        }
-        (_, Some(env_value)) => Some(env_value.into_tokens()),
-        (file_value, None) => file_value.map(StringList::into_tokens),
-    }
+    let value = match (file_value.cloned(), env_var(&key).map(StringList::Str)) {
+        (Some(file_value), Some(env_value)) => file_value.overlaid(env_value),
+        (file_value, env_value) => env_value.or(file_value)?,
+    };
+    Some(value.into_tokens())
 }
 
 #[cfg(test)]

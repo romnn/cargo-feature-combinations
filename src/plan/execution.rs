@@ -294,9 +294,12 @@ fn resolve_package_execution_plan<'a>(
         (Vec::new(), Vec::new())
     } else {
         // The `--target` and locking flags this package-target's builds get. A CLI
-        // `--target` is forwarded to them rather than injected.
+        // `--target` is forwarded to them rather than injected, and one from Cargo's
+        // configuration may be the first of several.
         let targets = match planned.target.source {
-            TargetSource::Cli => vec![planned.target.triple.0.clone()],
+            TargetSource::Cli | TargetSource::CargoConfig => {
+                vec![planned.target.triple.0.clone()]
+            }
             _ => inject_target_args(context.host.as_ref(), [&planned.target], flags),
         };
         let cargo_args = targets

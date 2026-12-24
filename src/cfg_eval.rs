@@ -86,12 +86,15 @@ impl RustcCfgEvaluator {
         let key = target.as_str();
 
         if !self.cache.contains_key(key) {
-            let output = Command::new("rustc")
-                .args(["--print", "cfg", "--target", key])
-                .output()
-                .wrap_err_with(|| {
-                    format!("failed to invoke rustc to obtain cfg set for target `{key}`")
-                })?;
+            let mut rustc = Command::new("rustc");
+            rustc.args(["--print", "cfg", "--target", key]);
+            // Custom targets are a nightly feature, which Cargo turns on in the same way.
+            if crate::cargo_config::is_target_file(key) {
+                rustc.arg("-Zunstable-options");
+            }
+            let output = rustc.output().wrap_err_with(|| {
+                format!("failed to invoke rustc to obtain cfg set for target `{key}`")
+            })?;
 
             if !output.status.success() {
                 // Classify the failure at this adapter boundary: surface rustc's

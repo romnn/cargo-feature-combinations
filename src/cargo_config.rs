@@ -45,13 +45,13 @@ impl StringList {
 
     /// The value once `nearer`, a definition of higher precedence, applies:
     /// like Cargo, it replaces a string but extends an array.
-    fn overlaid(self, nearer: Self) -> Self {
-        match (self, nearer) {
-            (StringList::List(mut farther), StringList::List(nearer)) => {
-                farther.extend(nearer);
+    pub(crate) fn overlaid(self, nearer: Self) -> Self {
+        match self {
+            StringList::Str(_) => nearer,
+            StringList::List(mut farther) => {
+                farther.extend(nearer.into_tokens());
                 StringList::List(farther)
             }
-            (_, nearer) => nearer,
         }
     }
 }
@@ -72,37 +72,40 @@ impl CargoConfig {
     /// `config_args` holds the values of Cargo's `--config` flags, which win over
     /// `CARGO_BUILD_TARGET` as `env` resolves it, which wins over the files.
     pub(crate) fn default_targets(
-        &self,
+        mut self,
         config_args: &[String],
         cwd: &Path,
         env: &ResolvedEnv,
     ) -> Vec<EffectiveTarget> {
-        let mut args = Self::default();
+        let mut source = TargetSource::CargoConfig;
+        let variable = env
+            .effective_var("CARGO_BUILD_TARGET")
+            .and_then(|triple| triple.into_string().ok())
+            .filter(|triple| !triple.trim().is_empty());
+        if let Some(triple) = variable {
+            if !matches!(self.build.target, Some(StringList::List(_))) {
+                source = TargetSource::CargoBuildTargetEnv;
+            }
+            self.overlay_target(StringList::Str(triple));
+        }
         for arg in config_args {
             let file = cwd.join(arg);
-            args.overlay(if file.is_file() {
+            let config: Self = if file.is_file() {
                 Self::read(&file)
             } else {
                 // Cargo reports a malformed argument once it runs.
                 toml::from_str(arg).unwrap_or_default()
-            });
+            };
+            if let Some(target) = config.build.target {
+                source = TargetSource::CargoConfig;
+                self.overlay_target(target);
+            }
         }
-        let env_target = env
-            .effective_var("CARGO_BUILD_TARGET")
-            .and_then(|triple| triple.into_string().ok())
-            .filter(|triple| !triple.trim().is_empty())
-            .map(StringList::Str);
-        let (targets, source) = match (args.build.target, env_target) {
-            (Some(targets), _) => (targets, TargetSource::CargoConfig),
-            (None, Some(target)) => (target, TargetSource::CargoBuildTargetEnv),
-            (None, None) => match &self.build.target {
-                Some(targets) => (targets.clone(), TargetSource::CargoConfig),
-                None => return Vec::new(),
-            },
-        };
-        let targets = match targets {
-            StringList::List(targets) => targets,
-            StringList::Str(target) => vec![target],
+
+        let targets = match self.build.target {
+            Some(StringList::List(targets)) => targets,
+            Some(StringList::Str(target)) => vec![target],
+            None => Vec::new(),
         };
         let mut effective = Vec::<EffectiveTarget>::new();
         for target in targets {
@@ -122,10 +125,16 @@ impl CargoConfig {
             };
             self.alias.insert(name, value);
         }
-        self.build.target = match (self.build.target.take(), nearer.build.target) {
-            (Some(farther), Some(nearer)) => Some(farther.overlaid(nearer)),
-            (farther, nearer) => nearer.or(farther),
-        };
+        if let Some(target) = nearer.build.target {
+            self.overlay_target(target);
+        }
+    }
+
+    fn overlay_target(&mut self, nearer: StringList) {
+        self.build.target = Some(match self.build.target.take() {
+            Some(farther) => farther.overlaid(nearer),
+            None => nearer,
+        });
     }
 
     /// Reads one config file, warning about one that cannot be used.
@@ -163,7 +172,7 @@ impl CargoConfig {
 }
 
 /// Whether a target is a custom target specification rather than a triple.
-fn is_target_file(target: &str) -> bool {
+pub(crate) fn is_target_file(target: &str) -> bool {
     Path::new(target)
         .extension()
         .is_some_and(|extension| extension == "json")
@@ -266,16 +275,16 @@ mod tests {
     }
 
     #[test_util::test]
-    fn lists_from_several_files_are_joined() -> eyre::Result<()> {
+    fn lists_from_several_places_are_joined() -> eyre::Result<()> {
         let targets = default_targets(
             r#"build.target = ["a", "b"]"#,
             r#"build.target = ["b", "c"]"#,
-            None,
-            &[],
+            Some("d"),
+            &[r#"build.target = ["e"]"#],
         )?;
 
         let triples: Vec<_> = targets.iter().map(|(triple, _)| triple.as_str()).collect();
-        sim_assert_eq!(triples, ["a", "b", "c"]);
+        sim_assert_eq!(triples, ["a", "b", "c", "d", "e"]);
         Ok(())
     }
 

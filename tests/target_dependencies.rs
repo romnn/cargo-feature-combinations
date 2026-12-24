@@ -65,13 +65,24 @@ fn matrix_with(package: &TempDir, target: &str, args: &[&str]) -> eyre::Result<V
 
 /// The feature sets a `cargo fc` command that prints a matrix lists.
 fn features(package: &TempDir, args: &[&str]) -> eyre::Result<Vec<String>> {
+    Ok(rows(package, args)?
+        .into_iter()
+        .map(|(_, features)| features)
+        .collect())
+}
+
+/// The targets and feature sets a `cargo fc` command that prints a matrix lists.
+fn rows(package: &TempDir, args: &[&str]) -> eyre::Result<Vec<(String, String)>> {
     let output = cargo_fc(package, args)?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)?;
     Ok(rows
         .iter()
-        .filter_map(|row| row.get("features")?.as_str().map(String::from))
+        .filter_map(|row| {
+            let field = |name: &str| row.get(name)?.as_str().map(String::from);
+            Some((field("target")?, field("features")?))
+        })
         .collect())
 }
 
@@ -87,8 +98,15 @@ fn pruning_follows_the_dependency_only_where_it_applies() -> eyre::Result<()> {
 
 /// The plan follows the target Cargo builds for, wherever its configuration names it.
 #[test_util::test]
-fn pruning_follows_the_target_from_cargo_config() -> eyre::Result<()> {
-    let package = package("cfg(windows)", r#"exclude_features = ["ring"]"#)?;
+fn plan_follows_the_target_from_cargo_config() -> eyre::Result<()> {
+    let package = package(
+        "cfg(windows)",
+        indoc::indoc! {r#"
+            exclude_features = ["foo"]
+            [package.metadata.cargo-fc.target.'cfg(windows)']
+            exclude_features = { add = ["ring"] }
+        "#},
+    )?;
     package
         .child(".cargo/config.toml")
         .write_str(&indoc::formatdoc! {r#"
@@ -98,15 +116,35 @@ fn pruning_follows_the_target_from_cargo_config() -> eyre::Result<()> {
             [alias]
             linux = ["check", "--config", 'build.target = "{LINUX}"']
         "#})?;
-    let windows = vec!["", "foo", "tls"];
-    let linux = vec!["", "foo", "foo,tls", "tls"];
+    let expect = |target: &str, sets: &[&str]| -> Vec<(String, String)> {
+        sets.iter()
+            .map(|set| (target.to_string(), (*set).to_string()))
+            .collect()
+    };
+    let windows = expect(WINDOWS, &["", "tls"]);
+    let linux = expect(LINUX, &["", "ring", "ring,tls", "tls"]);
 
-    sim_assert_eq!(features(&package, &["matrix"])?, windows);
-    sim_assert_eq!(features(&package, &["matrix", "linux"])?, linux);
+    sim_assert_eq!(rows(&package, &["matrix"])?, windows);
+    sim_assert_eq!(rows(&package, &["matrix", "linux"])?, linux);
     let flag = format!(r#"build.target = "{LINUX}""#);
-    sim_assert_eq!(features(&package, &["--config", &flag, "matrix"])?, linux);
+    sim_assert_eq!(rows(&package, &["--config", &flag, "matrix"])?, linux);
     let variable = format!("CARGO_BUILD_TARGET={LINUX}");
-    sim_assert_eq!(features(&package, &["matrix", "--env", &variable])?, linux);
+    sim_assert_eq!(rows(&package, &["matrix", "--env", &variable])?, linux);
+    Ok(())
+}
+
+/// A row stands for one target, also where Cargo builds several at once.
+#[test_util::test]
+fn implications_follow_the_first_target_of_a_list_without_a_sweep() -> eyre::Result<()> {
+    let package = package("cfg(windows)", r#"exclude_features = ["ring"]"#)?;
+    package
+        .child(".cargo/config.toml")
+        .write_str(&format!(r#"build.target = ["{LINUX}", "{WINDOWS}"]"#))?;
+
+    sim_assert_eq!(
+        features(&package, &["matrix", "--no-targets"])?,
+        vec!["", "foo", "foo,tls", "tls"]
+    );
     Ok(())
 }
 

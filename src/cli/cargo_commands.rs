@@ -111,9 +111,16 @@ pub(super) fn cargo_flag_has_inline_value(arg: &str) -> bool {
         || (arg.starts_with("-Z") && arg.len() > 2)
 }
 
-/// The values of Cargo's `--config` flags in `args`, up to `--`.
+/// The values of the `--config` flags in `args` that belong to Cargo.
+///
+/// Behind an external command such as `deny`, the flag is that command's own.
 pub(crate) fn config_args(args: &[String]) -> Vec<String> {
-    let mut args = args.iter().take_while(|arg| *arg != "--");
+    let command = subcommand_token_index(args).unwrap_or(args.len());
+    let is_builtin = args
+        .get(command)
+        .is_some_and(|token| builtin_canonical_command(token).is_some());
+    let end = if is_builtin { args.len() } else { command };
+    let mut args = args.iter().take(end).take_while(|arg| *arg != "--");
     let mut values = Vec::new();
     while let Some(arg) = args.next() {
         if arg == "--config" {
@@ -286,9 +293,24 @@ pub(crate) fn known_quiet_cargo_subcommand(token: Option<&str>) -> bool {
 mod test {
     use super::{
         CargoSubcommand, builtin_diagnostics_safe, cargo_subcommand, cargo_subcommand_token,
-        known_quiet_cargo_subcommand, rustup_toolchain,
+        config_args, known_quiet_cargo_subcommand, rustup_toolchain,
     };
     use similar_asserts::assert_eq as sim_assert_eq;
+
+    #[test_util::test]
+    fn config_args_stop_where_the_flag_is_no_longer_cargos() {
+        let config_args = |args: &str| {
+            let args: Vec<String> = args.split(' ').map(String::from).collect();
+            config_args(&args)
+        };
+
+        sim_assert_eq!(
+            config_args("--config a.toml check --config=b.toml"),
+            ["a.toml", "b.toml"]
+        );
+        sim_assert_eq!(config_args("--config a run -- --config b"), ["a"]);
+        sim_assert_eq!(config_args("--config a deny --config deny.toml"), ["a"]);
+    }
 
     #[test_util::test]
     fn cargo_subcommand_detects_build_and_short_build() {
