@@ -733,6 +733,7 @@ fn consume_leading_cargo_arg(
         return Ok(Some(2));
     }
     if let Some(directory) = arg.strip_prefix("-C") {
+        let directory = directory.strip_prefix('=').unwrap_or(directory);
         options.directory = Some(directory.into());
         return Ok(Some(1));
     }

@@ -180,6 +180,7 @@ fn directory_flag_moves_the_whole_run() -> eyre::Result<()> {
     for args in [
         &["-C", "../ws", "-p", "a", "tool"][..],
         &["-C../ws", "-p", "a", "tool"],
+        &["-C=../ws", "-p", "a", "tool"],
         &[
             "--manifest-path",
             "crates/a/Cargo.toml",
