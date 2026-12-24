@@ -35,8 +35,12 @@ pub struct PlanBuildContext<'a> {
     pub host: Option<TargetTriple>,
     /// Whether these plans are for `cargo fc matrix`.
     pub matrix: bool,
-    /// `--locked`, `--offline`, and `--frozen` as given, for the Cargo calls planning makes.
-    pub locking_flags: &'a [String],
+    /// The flags of the builds that the Cargo calls planning makes need as well:
+    /// `--locked`, `--offline`, `--frozen`, and `--config`.
+    pub planning_args: &'a [String],
+    /// Whether Cargo is configured to build for certain targets, which it would do
+    /// instead of the host when a row for the host did not name it.
+    pub host_needs_target_flag: bool,
     /// `+toolchain` override that applies to every Cargo call.
     pub toolchain: Option<&'a ToolchainOverride>,
 }
@@ -271,7 +275,8 @@ fn resolve_package_execution_plan<'a>(
             default_targets_enabled: true,
         },
     )?;
-    let flags = resolved.flags;
+    let mut flags = resolved.flags;
+    flags.inject_host_target_flag |= context.host_needs_target_flag;
 
     let target_selection_skipped = is_configured_target_source(planned.target.source)
         && (flags.no_targets || !resolved.targets_enabled);
@@ -297,7 +302,7 @@ fn resolve_package_execution_plan<'a>(
         let cargo_args = targets
             .into_iter()
             .flat_map(|triple| ["--target".to_string(), triple])
-            .chain(context.locking_flags.iter().cloned())
+            .chain(context.planning_args.iter().cloned())
             .collect::<Vec<_>>();
         let implications = target_implications(
             planned.package,
@@ -420,7 +425,8 @@ mod test {
             default_diagnostics_allowed: false,
             host: None,
             matrix: false,
-            locking_flags: &[],
+            planning_args: &[],
+            host_needs_target_flag: false,
             toolchain: None,
         }
     }

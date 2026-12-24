@@ -111,6 +111,20 @@ pub(super) fn cargo_flag_has_inline_value(arg: &str) -> bool {
         || (arg.starts_with("-Z") && arg.len() > 2)
 }
 
+/// The values of Cargo's `--config` flags in `args`, up to `--`.
+pub(crate) fn config_args(args: &[String]) -> Vec<String> {
+    let mut args = args.iter().take_while(|arg| *arg != "--");
+    let mut values = Vec::new();
+    while let Some(arg) = args.next() {
+        if arg == "--config" {
+            values.extend(args.next().cloned());
+        } else if let Some(value) = arg.strip_prefix("--config=") {
+            values.push(value.to_string());
+        }
+    }
+    values
+}
+
 /// Extract a rustup toolchain override from forwarded Cargo args.
 ///
 /// Cargo accepts `+toolchain` before the subcommand. When cargo-fc installs

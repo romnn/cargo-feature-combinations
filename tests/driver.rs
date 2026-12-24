@@ -69,7 +69,8 @@ fn drivers_by_target(
         default_diagnostics_allowed: false,
         host: None,
         matrix: false,
-        locking_flags: &[],
+        planning_args: &[],
+        host_needs_target_flag: false,
         toolchain: None,
     };
     let plan_set =

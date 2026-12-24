@@ -54,6 +54,11 @@ pub enum TargetSource {
     WorkspaceConfig,
     /// `CARGO_BUILD_TARGET` (Cargo sees the env var; no injection needed).
     CargoBuildTargetEnv,
+    /// `build.target` in Cargo's configuration (Cargo sees it; no injection needed).
+    CargoConfig,
+    /// One of several targets in `build.target`, where a run without `--target`
+    /// would build them all (cargo-fc must inject `--target`).
+    CargoConfigList,
     /// Host target from `rustc -vV` (keep current no-`--target` behavior).
     Host,
 }
@@ -62,7 +67,19 @@ impl TargetSource {
     /// Whether cargo-fc must inject a `--target <triple>` flag for this source.
     #[must_use]
     pub fn should_inject_target_arg(self) -> bool {
-        matches!(self, Self::PackageConfig | Self::WorkspaceConfig)
+        matches!(
+            self,
+            Self::PackageConfig | Self::WorkspaceConfig | Self::CargoConfigList
+        )
+    }
+
+    /// Whether Cargo's own configuration names the target.
+    ///
+    /// Such a project already builds with plain Cargo, so cargo-fc must not pick
+    /// a cross driver for it.
+    #[must_use]
+    pub fn is_cargo_config(self) -> bool {
+        matches!(self, Self::CargoConfig | Self::CargoConfigList)
     }
 }
 
@@ -80,8 +97,9 @@ pub struct EffectiveTarget {
 /// Abstracted behind a trait so that target planning is unit-testable without
 /// reading the real environment or invoking `rustc`.
 pub trait TargetEnvironment {
-    /// The `CARGO_BUILD_TARGET` triple, if set and non-empty.
-    fn cargo_build_target(&self) -> Option<String>;
+    /// The targets Cargo builds for when a command names none, or an empty list
+    /// if that is the host.
+    fn cargo_targets(&self) -> Vec<EffectiveTarget>;
     /// The host target triple from `rustc -vV`.
     ///
     /// # Errors
@@ -90,20 +108,16 @@ pub trait TargetEnvironment {
     fn host_target(&self) -> eyre::Result<TargetTriple>;
 }
 
-/// Production [`TargetEnvironment`] backed by the process environment and
+/// Production [`TargetEnvironment`] backed by Cargo's configuration and
 /// `rustc -vV`.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct RustcTargetEnvironment;
+#[derive(Debug)]
+pub(crate) struct RustcTargetEnvironment {
+    pub(crate) cargo_targets: Vec<EffectiveTarget>,
+}
 
 impl TargetEnvironment for RustcTargetEnvironment {
-    fn cargo_build_target(&self) -> Option<String> {
-        let triple = std::env::var("CARGO_BUILD_TARGET").ok()?;
-        let triple = triple.trim();
-        if triple.is_empty() {
-            None
-        } else {
-            Some(triple.to_string())
-        }
+    fn cargo_targets(&self) -> Vec<EffectiveTarget> {
+        self.cargo_targets.clone()
     }
 
     fn host_target(&self) -> eyre::Result<TargetTriple> {

@@ -115,7 +115,7 @@ exclude_packages = { add = ["wasm-app"] }
 fail_fast = false
 ```
 
-These apply to every concrete effective target, including single-target runs selected by `--target`, `CARGO_BUILD_TARGET`, or the host.
+These apply to every concrete effective target, including single-target runs selected by `--target`, `CARGO_BUILD_TARGET`, `build.target` in `.cargo/config.toml`, or the host.
 
 ## Combining with commands
 

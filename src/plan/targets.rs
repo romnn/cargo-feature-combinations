@@ -100,38 +100,67 @@ fn normalize_targets(raw: &[String]) -> eyre::Result<Vec<TargetTriple>> {
     Ok(out)
 }
 
-/// Resolve the single fallback target: `CARGO_BUILD_TARGET`, then host.
+/// Resolve the targets Cargo builds for without a `--target` flag: those of its
+/// configuration, then the host.
 fn resolve_fallback(
     env: &impl TargetEnvironment,
-    cache: &mut Option<EffectiveTarget>,
-) -> eyre::Result<EffectiveTarget> {
-    if let Some(target) = cache {
-        return Ok(target.clone());
-    }
-    let target = if let Some(triple) = env.cargo_build_target() {
-        EffectiveTarget {
-            triple: TargetTriple(triple),
-            source: TargetSource::CargoBuildTargetEnv,
+    cache: &mut Vec<EffectiveTarget>,
+) -> eyre::Result<Vec<EffectiveTarget>> {
+    if cache.is_empty() {
+        *cache = env.cargo_targets();
+        for target in cache.iter_mut() {
+            if target.triple.as_str() == "host-tuple" {
+                target.triple = env.host_target()?;
+            }
         }
-    } else {
-        EffectiveTarget {
+    }
+    if cache.is_empty() {
+        cache.push(EffectiveTarget {
             triple: env.host_target()?,
             source: TargetSource::Host,
-        }
-    };
-    *cache = Some(target.clone());
-    Ok(target)
+        });
+    }
+    Ok(cache.clone())
 }
 
-fn fallback_assignment(
+/// One assignment per target Cargo builds for without a `--target` flag.
+fn fallback_assignments(
     env: &impl TargetEnvironment,
-    cache: &mut Option<EffectiveTarget>,
+    cache: &mut Vec<EffectiveTarget>,
     show_target: bool,
-) -> eyre::Result<PackageTargetAssignment> {
-    Ok(PackageTargetAssignment {
-        target: resolve_fallback(env, cache)?,
-        show_target,
-    })
+) -> eyre::Result<Vec<PackageTargetAssignment>> {
+    let targets = resolve_fallback(env, cache)?;
+    let several = targets.len() > 1;
+    Ok(targets
+        .into_iter()
+        .map(|mut target| {
+            if several {
+                target.source = TargetSource::CargoConfigList;
+            }
+            PackageTargetAssignment {
+                target,
+                show_target: show_target || several,
+            }
+        })
+        .collect())
+}
+
+/// The assignment for a command that takes no `--target` flag.
+///
+/// Of several targets, all of which Cargo then builds at once, the plan follows
+/// the first.
+fn single_fallback_assignment(
+    env: &impl TargetEnvironment,
+    cache: &mut Vec<EffectiveTarget>,
+) -> eyre::Result<Vec<PackageTargetAssignment>> {
+    Ok(resolve_fallback(env, cache)?
+        .into_iter()
+        .take(1)
+        .map(|target| PackageTargetAssignment {
+            target,
+            show_target: false,
+        })
+        .collect())
 }
 
 /// Per-package resolved effective target list.
@@ -178,25 +207,21 @@ fn package_target_list(
     selected: &SelectedPackage<'_>,
     chain: TargetsChainContext<'_>,
     env: &impl TargetEnvironment,
-    fallback_cache: &mut Option<EffectiveTarget>,
+    fallback_cache: &mut Vec<EffectiveTarget>,
 ) -> eyre::Result<Vec<PackageTargetAssignment>> {
     if selected.ignore_configured_targets {
-        return Ok(vec![fallback_assignment(env, fallback_cache, false)?]);
+        return single_fallback_assignment(env, fallback_cache);
     }
 
     let resolution = chain.targets_list(selected.config)?;
 
     if resolution.targets.is_empty() {
         // No configured targets, or a `targets` patch reduced the list to empty
-        // (e.g. an explicit `targets = []` opt-out): fall back to the single
-        // effective target. `show_target` is `patched` — true when any configured
+        // (e.g. an explicit `targets = []` opt-out): fall back to the targets
+        // Cargo builds for. `show_target` is `patched` — true when any configured
         // `targets` patch applied — so the fallback is attributed as configured
         // rather than as the implicit host default.
-        return Ok(vec![fallback_assignment(
-            env,
-            fallback_cache,
-            resolution.patched,
-        )?]);
+        return fallback_assignments(env, fallback_cache, resolution.patched);
     }
 
     let source = if resolution.package_touched {
@@ -239,14 +264,16 @@ fn excluding_package_constraint(
     resolution: &TargetListResolution,
     triple: &str,
     env: &impl TargetEnvironment,
-    fallback_cache: &mut Option<EffectiveTarget>,
+    fallback_cache: &mut Vec<EffectiveTarget>,
 ) -> eyre::Result<Option<Vec<TargetTriple>>> {
     if !resolution.package_touched {
         return Ok(None);
     }
     let configured = normalize_targets(&resolution.targets)?;
     let admits = if configured.is_empty() {
-        resolve_fallback(env, fallback_cache)?.triple.as_str() == triple
+        resolve_fallback(env, fallback_cache)?
+            .iter()
+            .any(|target| target.triple.as_str() == triple)
     } else {
         configured.iter().any(|t| t.as_str() == triple)
     };
@@ -276,7 +303,7 @@ fn cli_package_targets<'a>(
     force: bool,
     chain: TargetsChainContext<'_>,
     env: &impl TargetEnvironment,
-    fallback_cache: &mut Option<EffectiveTarget>,
+    fallback_cache: &mut Vec<EffectiveTarget>,
 ) -> eyre::Result<Vec<PackageTargets<'a>>> {
     let triple = cli.trim();
     if triple.is_empty() {
@@ -308,9 +335,13 @@ fn cli_package_targets<'a>(
                 skipped_any = true;
                 if constraint.is_empty() {
                     print_warning!(
-                        "not running package `{}` for `--target {triple}` because the package configures `targets = []` (default single target `{}` only)",
+                        "not running package `{}` for `--target {triple}` because the package configures `targets = []` (default target `{}` only)",
                         s.package.name,
-                        resolve_fallback(env, fallback_cache)?.triple,
+                        resolve_fallback(env, fallback_cache)?
+                            .iter()
+                            .map(|target| target.triple.as_str())
+                            .collect::<Vec<_>>()
+                            .join("`, `"),
                     );
                 } else {
                     print_warning!(
@@ -340,7 +371,7 @@ fn configured_package_targets<'a>(
     selected: &[SelectedPackage<'a>],
     chain: TargetsChainContext<'_>,
     env: &impl TargetEnvironment,
-    fallback_cache: &mut Option<EffectiveTarget>,
+    fallback_cache: &mut Vec<EffectiveTarget>,
 ) -> eyre::Result<Vec<PackageTargets<'a>>> {
     let mut out = Vec::with_capacity(selected.len());
     for s in selected {
@@ -357,19 +388,15 @@ fn configured_package_targets<'a>(
 fn fallback_package_targets<'a>(
     selected: &[SelectedPackage<'a>],
     env: &impl TargetEnvironment,
-    fallback_cache: &mut Option<EffectiveTarget>,
+    fallback_cache: &mut Vec<EffectiveTarget>,
 ) -> eyre::Result<Vec<PackageTargets<'a>>> {
-    let fallback = resolve_fallback(env, fallback_cache)?;
-    let fallback_assignment = PackageTargetAssignment {
-        target: fallback,
-        show_target: false,
-    };
+    let targets = single_fallback_assignment(env, fallback_cache)?;
     Ok(selected
         .iter()
         .map(|s| PackageTargets {
             package: s.package,
             config: s.config,
-            targets: vec![fallback_assignment.clone()],
+            targets: targets.clone(),
         })
         .collect())
 }
@@ -482,7 +509,7 @@ pub fn build_target_plans<'a>(
         });
     }
 
-    let mut fallback_cache: Option<EffectiveTarget> = None;
+    let mut fallback_cache = Vec::new();
     let workspace_targets = if matches!(request.expansion, TargetExpansion::Configured) {
         normalize_targets(
             &Chain::base(
@@ -582,28 +609,34 @@ mod test {
         WorkspaceTargetOverride,
     };
     use crate::package::test::package;
-    use crate::target::{TargetEnvironment, TargetSource, TargetTriple};
+    use crate::target::{EffectiveTarget, TargetEnvironment, TargetSource, TargetTriple};
     use color_eyre::eyre;
     use color_eyre::eyre::{OptionExt as _, WrapErr as _};
     use std::collections::{BTreeMap, HashSet};
 
     struct TestEnv {
-        build_target: Option<String>,
+        cargo_targets: Vec<(&'static str, TargetSource)>,
         host: String,
     }
 
     impl TestEnv {
         fn host(host: &str) -> Self {
             Self {
-                build_target: None,
+                cargo_targets: Vec::new(),
                 host: host.to_string(),
             }
         }
     }
 
     impl TargetEnvironment for TestEnv {
-        fn cargo_build_target(&self) -> Option<String> {
-            self.build_target.clone()
+        fn cargo_targets(&self) -> Vec<EffectiveTarget> {
+            self.cargo_targets
+                .iter()
+                .map(|(triple, source)| EffectiveTarget {
+                    triple: TargetTriple((*triple).to_string()),
+                    source: *source,
+                })
+                .collect()
         }
         fn host_target(&self) -> eyre::Result<TargetTriple> {
             Ok(TargetTriple(self.host.clone()))
@@ -613,8 +646,8 @@ mod test {
     struct FailIfUsedEnv;
 
     impl TargetEnvironment for FailIfUsedEnv {
-        fn cargo_build_target(&self) -> Option<String> {
-            panic!("empty selection should not read CARGO_BUILD_TARGET");
+        fn cargo_targets(&self) -> Vec<EffectiveTarget> {
+            panic!("empty selection should not read Cargo's configuration");
         }
         fn host_target(&self) -> eyre::Result<TargetTriple> {
             eyre::bail!("empty selection should not resolve the host target");
@@ -1290,7 +1323,7 @@ mod test {
         // With `CARGO_BUILD_TARGET` set, the opt-out package's single default
         // target is that triple, so the matching explicit `--target` keeps it.
         let env = TestEnv {
-            build_target: Some("build-target".to_string()),
+            cargo_targets: vec![("build-target", TargetSource::CargoBuildTargetEnv)],
             host: "host-triple".to_string(),
         };
         let mut eval = StubEval::default();
@@ -1641,7 +1674,10 @@ mod test {
         let selected = vec![selected(&pkg, &cfg)];
         let ws = WorkspaceConfig::default();
         let env = TestEnv {
-            build_target: Some("aarch64-unknown-linux-gnu".to_string()),
+            cargo_targets: vec![(
+                "aarch64-unknown-linux-gnu",
+                TargetSource::CargoBuildTargetEnv,
+            )],
             host: "host".to_string(),
         };
         let mut eval = StubEval::default();
@@ -1660,6 +1696,52 @@ mod test {
         assert_eq!(
             plans.plans[0].packages[0].target.source,
             TargetSource::CargoBuildTargetEnv
+        );
+        Ok(())
+    }
+
+    /// Cargo builds every target of a list at once, so each gets a row that names it.
+    #[test_util::test]
+    fn several_targets_from_cargo_config_get_a_row_each() -> eyre::Result<()> {
+        let pkg = package("a")?;
+        let cfg = Config::default();
+        let mut selected = vec![selected(&pkg, &cfg)];
+        let ws = WorkspaceConfig::default();
+        let env = TestEnv {
+            cargo_targets: vec![
+                ("host-tuple", TargetSource::CargoConfig),
+                ("wasm", TargetSource::CargoConfig),
+            ],
+            host: "host".to_string(),
+        };
+        let plan = |selected: &[SelectedPackage<'_>]| -> eyre::Result<Vec<_>> {
+            let plans = build_target_plans(
+                selected,
+                &ws,
+                &HashSet::new(),
+                TargetPlanRequest::default(),
+                &env,
+                &mut StubEval::default(),
+            )?;
+            Ok(plans
+                .plans
+                .iter()
+                .map(|plan| (plan.target.0.clone(), plan.packages[0].target.source))
+                .collect())
+        };
+
+        assert_eq!(
+            plan(&selected)?,
+            [
+                ("host".to_string(), TargetSource::CargoConfigList),
+                ("wasm".to_string(), TargetSource::CargoConfigList),
+            ]
+        );
+        // A command without a `--target` flag cannot be split.
+        selected[0].ignore_configured_targets = true;
+        assert_eq!(
+            plan(&selected)?,
+            [("host".to_string(), TargetSource::CargoConfig)]
         );
         Ok(())
     }

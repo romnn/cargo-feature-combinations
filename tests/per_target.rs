@@ -34,7 +34,8 @@ fn matrix_context(workspace_config: &WorkspaceConfig) -> PlanBuildContext<'_> {
         default_diagnostics_allowed: false,
         host: None,
         matrix: true,
-        locking_flags: &[],
+        planning_args: &[],
+        host_needs_target_flag: false,
         toolchain: None,
     }
 }

@@ -105,7 +105,7 @@ mod help;
 
 pub(crate) use cargo_commands::{
     CargoSubcommand, builtin_canonical_command, builtin_diagnostics_safe,
-    builtin_target_capability, cargo_subcommand, cargo_subcommand_token,
+    builtin_target_capability, cargo_subcommand, cargo_subcommand_token, config_args,
     known_quiet_cargo_subcommand, rustup_toolchain, subcommand_token_index,
 };
 use cargo_commands::{cargo_flag_has_inline_value, cargo_flag_takes_value, is_cargo_no_value_flag};

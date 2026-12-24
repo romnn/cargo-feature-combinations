@@ -49,6 +49,7 @@ fn cargo_fc(package: &TempDir, args: &[&str]) -> eyre::Result<Output> {
         .args(args)
         .env_remove("RUSTFLAGS")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env_remove("CARGO_BUILD_TARGET")
         .current_dir(package.path())
         .output()?)
 }
@@ -59,7 +60,12 @@ fn matrix(package: &TempDir, target: &str) -> eyre::Result<Vec<String>> {
 }
 
 fn matrix_with(package: &TempDir, target: &str, args: &[&str]) -> eyre::Result<Vec<String>> {
-    let output = cargo_fc(package, &[&["matrix", "--target", target], args].concat())?;
+    features(package, &[&["matrix", "--target", target], args].concat())
+}
+
+/// The feature sets a `cargo fc` command that prints a matrix lists.
+fn features(package: &TempDir, args: &[&str]) -> eyre::Result<Vec<String>> {
+    let output = cargo_fc(package, args)?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)?;
@@ -76,6 +82,31 @@ fn pruning_follows_the_dependency_only_where_it_applies() -> eyre::Result<()> {
     sim_assert_eq!(matrix(&package, WINDOWS)?, vec!["", "foo", "tls"]);
     // Here `[tls]` leaves `foo` off, so `[foo, tls]` builds something else.
     sim_assert_eq!(matrix(&package, LINUX)?, vec!["", "foo", "foo,tls", "tls"]);
+    Ok(())
+}
+
+/// The plan follows the target Cargo builds for, wherever its configuration names it.
+#[test_util::test]
+fn pruning_follows_the_target_from_cargo_config() -> eyre::Result<()> {
+    let package = package("cfg(windows)", r#"exclude_features = ["ring"]"#)?;
+    package
+        .child(".cargo/config.toml")
+        .write_str(&indoc::formatdoc! {r#"
+            [build]
+            target = "{WINDOWS}"
+
+            [alias]
+            linux = ["check", "--config", 'build.target = "{LINUX}"']
+        "#})?;
+    let windows = vec!["", "foo", "tls"];
+    let linux = vec!["", "foo", "foo,tls", "tls"];
+
+    sim_assert_eq!(features(&package, &["matrix"])?, windows);
+    sim_assert_eq!(features(&package, &["matrix", "linux"])?, linux);
+    let flag = format!(r#"build.target = "{LINUX}""#);
+    sim_assert_eq!(features(&package, &["--config", &flag, "matrix"])?, linux);
+    let variable = format!("CARGO_BUILD_TARGET={LINUX}");
+    sim_assert_eq!(features(&package, &["matrix", "--env", &variable])?, linux);
     Ok(())
 }
 

@@ -17,7 +17,7 @@ use cargo_feature_combinations::plan::execution::{PlanBuildContext, build_execut
 use cargo_feature_combinations::plan::targets::{
     SelectedPackage, TargetPlanRequest, build_target_plans,
 };
-use cargo_feature_combinations::target::{TargetEnvironment, TargetTriple};
+use cargo_feature_combinations::target::{EffectiveTarget, TargetEnvironment, TargetTriple};
 use cargo_feature_combinations::workspace::Workspace as _;
 use cargo_feature_combinations::{CfgEvaluator, Package as _};
 use color_eyre::eyre;
@@ -26,8 +26,8 @@ use color_eyre::eyre;
 pub struct HostEnv(pub &'static str);
 
 impl TargetEnvironment for HostEnv {
-    fn cargo_build_target(&self) -> Option<String> {
-        None
+    fn cargo_targets(&self) -> Vec<EffectiveTarget> {
+        Vec::new()
     }
     fn host_target(&self) -> eyre::Result<TargetTriple> {
         Ok(TargetTriple(self.0.to_string()))
@@ -130,7 +130,8 @@ pub fn matrix_rows_for_command(
         default_diagnostics_allowed: false,
         host: None,
         matrix: true,
-        locking_flags: &[],
+        planning_args: &[],
+        host_needs_target_flag: false,
         toolchain: None,
     };
     let plan_set =

@@ -50,8 +50,10 @@ For a command that supports targets, each package's target is resolved as:
 1. an explicit Cargo `--target <triple>` (replaces the workspace list for the run; a package-level `targets` still filters membership as described above),
 2. the package's `targets`,
 3. the workspace `targets`,
-4. `CARGO_BUILD_TARGET`,
+4. the target Cargo itself is configured for: `build.target` in a `--config` flag, `CARGO_BUILD_TARGET`, or `build.target` in `.cargo/config.toml`,
 5. the host target.
+
+If `build.target` is a list, each of its targets gets its own row. `cargo fc` does not follow `include` in a Cargo config file.
 
 > [!WARNING]
 > **Configured lists intentionally beat `CARGO_BUILD_TARGET`.** Repository config is the declarative matrix and shouldn't be silently collapsed by a developer's ambient environment — this differs from Cargo's own `[build].target` precedence. To run a single target for one invocation, pass either flag:
