@@ -10,6 +10,7 @@ use crate::config::{Config, ResolvedFeatures, validate_package_metadata};
 use crate::implication::FeatureImplications;
 use crate::print_warning;
 use crate::{DEFAULT_METADATA_KEY, find_metadata_value, pkg_metadata_section};
+use cargo_metadata::TargetKind;
 use color_eyre::eyre::{self, WrapErr};
 use itertools::Itertools;
 use std::collections::HashSet;
@@ -19,7 +20,19 @@ pub(crate) fn has_lib_target(package: &cargo_metadata::Package) -> bool {
     package
         .targets
         .iter()
-        .any(|target| target.kind.contains(&cargo_metadata::TargetKind::Lib))
+        .flat_map(|target| &target.kind)
+        .any(|kind| {
+            // Cargo reports the crate types of a library as its kinds.
+            matches!(
+                kind,
+                TargetKind::Lib
+                    | TargetKind::RLib
+                    | TargetKind::DyLib
+                    | TargetKind::CDyLib
+                    | TargetKind::StaticLib
+                    | TargetKind::ProcMacro
+            )
+        })
 }
 
 /// Extension trait for [`cargo_metadata::Package`] used by this crate.

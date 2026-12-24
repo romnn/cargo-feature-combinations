@@ -358,21 +358,6 @@ pub(super) struct CombinationResult {
     pub(super) flags: ResolvedFlags,
 }
 
-/// Format the generated `--features` flag for one combination.
-///
-/// Features are qualified as `<package>/<feature>` so they keep selecting the
-/// planned package's features even when forwarded Cargo arguments broaden the
-/// package selection (for example `--workspace`).
-fn feature_selection_flag(package_name: &str, features: &[String]) -> String {
-    format!(
-        "--features={}",
-        features
-            .iter()
-            .map(|feature| format!("{package_name}/{feature}"))
-            .join(",")
-    )
-}
-
 /// Select the planned package for an invocation that runs from the invocation
 /// directory.
 ///
@@ -447,7 +432,9 @@ pub(super) fn run_single_combination(
     }
     let mut cmd = invocation_command(inv, ctx.toolchain);
 
-    let features_flag = feature_selection_flag(package.name.as_str(), features);
+    // Plain names, because the first resolver reads `package/feature` as the
+    // feature of a dependency.
+    let features_flag = format!("--features={}", features.join(","));
     // The child inherits the invocation directory, as `cargo <cmd> -p <pkg>`
     // would, so cwd-relative arguments and `.cargo/config.toml` discovery match
     // plain Cargo.
@@ -560,8 +547,8 @@ fn apply_cargo_driver(cmd: &mut process::Command, cargo: &std::ffi::OsStr, env: 
 #[cfg(test)]
 mod test {
     use super::{
-        apply_cargo_driver, feature_selection_flag, force_color_env, package_selection_args,
-        relay_json_stdout, relays_json_stdout,
+        apply_cargo_driver, force_color_env, package_selection_args, relay_json_stdout,
+        relays_json_stdout,
     };
     use crate::config::ResolvedEnv;
     use crate::invocation_args::{GeneratedArgPlacement, PreparedInvocationArgs};
@@ -570,21 +557,6 @@ mod test {
     use similar_asserts::assert_eq as sim_assert_eq;
     use std::path::Path;
     use std::process::Command;
-
-    fn string_vec(values: &[&str]) -> Vec<String> {
-        values.iter().copied().map(String::from).collect()
-    }
-
-    #[test_util::test]
-    fn feature_selection_is_qualified_to_the_planned_package() {
-        let features = string_vec(&["backend-a", "shared"]);
-
-        sim_assert_eq!(
-            feature_selection_flag("my-crate", &features),
-            "--features=my-crate/backend-a,my-crate/shared"
-        );
-        sim_assert_eq!(feature_selection_flag("my-crate", &[]), "--features=");
-    }
 
     #[test_util::test]
     fn member_is_selected_by_its_manifest() -> eyre::Result<()> {

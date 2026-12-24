@@ -54,6 +54,15 @@
 - An alias that starts with a global flag, such as `quiet = "--quiet lint"`, is
   now resolved like any other. The settings and locking flags of the command it
   leads to used to be missed (#62).
+- `-p`, `--exclude`, `--workspace` and `--manifest-path` in a cargo alias now
+  select packages, except in a wrapper alias. They used to be passed to every
+  row, which then built other packages than it reported (#68).
+- `--workspace` now selects every member also when `--manifest-path` names one
+  package, and `--all` does the same. The other members used to be skipped (#66).
+- Features can be enabled in packages that use Cargo's first resolver, such as
+  those of edition 2018. Every row with a feature used to fail (#65).
+- `--only-packages-with-lib-target` now keeps libraries with an explicit
+  `crate-type` and proc macros (#69).
 - A cargo alias and the command line can now both name the same `--target`, which
   used to be refused as more than one target (#62).
 - `-C <dir>` now moves the whole run. The workspace used to be looked up from the

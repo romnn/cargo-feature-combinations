@@ -93,7 +93,7 @@ impl Fixture {
             cat "$dir/warning.json"
             if [ -f "$dir/warning.txt" ]; then cat "$dir/warning.txt" >&2; fi
             case "$*" in
-                *--features=a/x*)
+                *--features=x*)
                     if [ -f "$dir/error.json" ]; then cat "$dir/error.json"; fi
                     exit 101
                     ;;

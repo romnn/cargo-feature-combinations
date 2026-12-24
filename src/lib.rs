@@ -234,22 +234,37 @@ fn print_help_or_version(bin_name: &str, options: &Options, cargo_args: &[String
     }
 }
 
-/// Changes to the directory `-C` names, makes the manifest path absolute, and returns the
-/// directory.
+/// Changes to the directory `-C` names, and returns the directory.
 ///
 /// Cargo looks for the workspace and its config, and resolves relative paths, from there, and all
 /// children inherit it.
-fn enter_directory(options: &mut Options) -> eyre::Result<PathBuf> {
+fn enter_directory(options: &Options) -> eyre::Result<PathBuf> {
     if let Some(directory) = &options.directory {
         std::env::set_current_dir(directory)
             .wrap_err_with(|| format!("failed to change to directory {}", directory.display()))?;
+    }
+    Ok(std::env::current_dir()?)
+}
+
+/// Applies what cargo-fc acts on itself from the body of an alias, as if it had been typed, and
+/// makes the manifest path absolute.
+fn apply_alias_flags(
+    prepared: &mut PreparedCargoCommand,
+    options: &mut Options,
+) -> eyre::Result<()> {
+    for flag in &prepared.alias_locking_flags {
+        options.record_locking_flag(flag);
+    }
+    // The package selection of a wrapper alias selects the wrapper.
+    if prepared.generated_arg_placement == GeneratedArgPlacement::CargoCommand {
+        prepared.args = cli::take_package_selection(&prepared.args, options)?;
     }
     if let Some(manifest_path) = &mut options.manifest_path {
         *manifest_path = manifest_path
             .canonicalize()
             .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))?;
     }
-    Ok(std::env::current_dir()?)
+    Ok(())
 }
 
 /// The flags of the builds that the Cargo calls preparing them need as well.
@@ -271,7 +286,7 @@ fn load_metadata(
     planning_args: &[String],
 ) -> eyre::Result<cargo_metadata::Metadata> {
     let mut cmd = cargo_metadata::MetadataCommand::new();
-    if let Some(ref manifest_path) = options.manifest_path {
+    if let Some(manifest_path) = &options.manifest_path {
         cmd.manifest_path(manifest_path);
     }
     // Metadata discovery resolves dependencies and may update Cargo.lock, so
@@ -298,16 +313,14 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         return Ok(());
     }
 
-    let cwd = enter_directory(&mut options)?;
+    let cwd = enter_directory(&options)?;
 
     // Cargo discovers alias config from its working directory, which cargo-fc
     // children inherit, not from the workspace root.
     let alias_env = cli_alias_env(&options);
     let cargo_config = CargoConfig::load(&cwd);
-    let prepared = prepare_cargo_command(cargo_args, &cargo_config, &alias_env)?;
-    for flag in &prepared.alias_locking_flags {
-        options.record_locking_flag(flag);
-    }
+    let mut prepared = prepare_cargo_command(cargo_args, &cargo_config, &alias_env)?;
+    apply_alias_flags(&mut prepared, &mut options)?;
 
     let planning_args = planning_args(&options, &prepared);
     let metadata = load_metadata(&options, &planning_args)?;
@@ -669,9 +682,10 @@ fn select_candidate_packages<'a>(
 
     // When `--manifest-path` points to a workspace member, `cargo metadata`
     // still returns the entire workspace. Unless the user explicitly selected
-    // packages via `-p/--package`, default to only processing the root package
-    // resolved by Cargo for the given manifest.
+    // packages via `-p/--package` or `--workspace`, default to only processing
+    // the root package resolved by Cargo for the given manifest.
     if options.manifest_path.is_some()
+        && !options.workspace
         && options.packages.is_empty()
         && let Some(root) = metadata.root_package()
     {

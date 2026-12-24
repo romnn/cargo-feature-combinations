@@ -26,6 +26,8 @@ const HELP_TEXT: &str = indoc! {r#"
         -V, --version           Print version information
         -C <dir>                Change to this directory first, before the command
         --manifest-path <path>  Path to Cargo.toml to inspect
+        --workspace             Start from every workspace member, also when the
+                                manifest path names one package
         -p, --package <name>    Include only this workspace package (repeatable)
         --exclude-package <name>
         --exclude <name>        Exclude a workspace package from feature
@@ -293,6 +295,8 @@ const MATRIX_HELP_TEXT: &str = indoc! {r#"
         -p, --package <name>    Include only this workspace package (repeatable)
         --exclude <name>        Exclude a workspace package (repeatable)
         --manifest-path <path>  Path to Cargo.toml to inspect
+        --workspace             Start from every workspace member, also when the
+                                manifest path names one package
         --packages-only         Emit one row per package-target instead of one row
                                 per feature combination
         --maximal-features      Keep only maximal feature sets: those that are not

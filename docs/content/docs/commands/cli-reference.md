@@ -31,6 +31,7 @@ Both are cargo-fc's own subcommands: they print and exit, so they parse everythi
 | `-h`, `--help` | Print help information. |
 | `-V`, `--version` | Print version information. |
 | `--manifest-path <path>` | Path to the `Cargo.toml` to inspect. |
+| `--workspace`, `--all` | Start from every workspace member, also when `--manifest-path` names one package. |
 | `-p`, `--package <name>` | Include only this workspace package (repeatable). |
 | `--exclude <name>` | Exclude a workspace package (repeatable). Pairs with `--workspace` for Cargo-compatible selection. |
 | `--diagnostics-only` | Show only diagnostics (warnings/errors) per combination. Requires a command that emits rustc JSON diagnostics (`build`, `check`, `clippy`, `doc`, or an equivalent alias/wrapper). |
@@ -68,6 +69,7 @@ Most boolean flags can also be set as [defaults in `Cargo.toml`]({{< ref "../con
 - Cargo-fc boolean flags take an optional inline value: `--summary-only` means `--summary-only=true`, and `--summary-only=false` turns a `Cargo.toml` default back off for one invocation. `no`, `off`, and `0` are accepted alongside `false` (and `yes`/`on`/`1` alongside `true`). There are no `--no-<flag>` spellings — those tokens belong to cargo (`--no-fail-fast` for `test`, `--no-dedupe` for `tree`) and cargo-fc forwards them untouched.
 - Switches with no configurable default — `--workspace`, `--pretty`, `--help`, `--version` — take no value. `--pretty` belongs to `cargo fc matrix` and must follow that subcommand.
 - `--dedupe` implies `--diagnostics-only`. Setting `--dedupe` together with `diagnostics_only = false` in config is rejected as contradictory.
+- `-p`, `--exclude`, `--workspace` and `--manifest-path` in the body of a cargo alias select packages as if you had typed them. In a wrapper alias such as `lint = "run --package wrapper -- lint"`, they select the wrapper.
 - Everything after `--` is forwarded to the invoked program and never interpreted by `cargo fc`. `cargo fc matrix` and `cargo fc version` invoke nothing, so they reject `--` instead of dropping what follows it.
 - Cargo's lockfile flags (`--frozen`, `--locked`, `--offline`) are forwarded to every cargo invocation **and** applied to the `cargo metadata` and `cargo tree` calls that prepare it, so `--locked` cannot be defeated by one of them updating `Cargo.lock`. Flags in the body of a cargo alias count as well, except those in front of a command that is itself an alias, which Cargo drops. `cargo fc matrix` accepts them for those calls alone.
 - Cargo's `-C <dir>` before the command changes to that directory first, so the workspace, its `.cargo/config.toml` and relative paths are looked up from there. `cargo fc` does this itself, so it needs neither a nightly toolchain nor `-Zunstable-options`.

@@ -263,45 +263,21 @@ fn env_alias_overrides_config_alias() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A manifest in a normal alias body locates the workspace, so the planned
-/// package is selected by its ID instead of a second, conflicting manifest.
+/// The package selection of an alias decides which rows there are, and stays out of each row.
 #[test_util::test]
-fn alias_manifest_selects_package_by_id() -> eyre::Result<()> {
+fn alias_package_selection_stays_out_of_the_rows() -> eyre::Result<()> {
     let fixture = Fixture::new()?;
     fixture.write_alias_config(indoc! {r#"
         [alias]
-        localcheck = "check --manifest-path Cargo.toml"
+        localcheck = "check --manifest-path Cargo.toml --workspace --exclude a"
     "#})?;
     let ws = fixture.path("ws")?;
-    let metadata = cargo_metadata::MetadataCommand::new()
-        .current_dir(&ws)
-        .no_deps()
-        .exec()?;
-    let b_id = metadata
-        .packages
-        .iter()
-        .find(|package| package.name.as_str() == "b")
-        .map(|package| package.id.repr.clone())
-        .ok_or_else(|| eyre::eyre!("package b missing from metadata"))?;
 
-    let records = fixture.run(&ws, &[], &["-p", "b", "localcheck"])?;
+    let typed = fixture.run(&ws, &[], &["check", "--exclude", "a"])?;
+    let alias = fixture.run(&ws, &[], &["localcheck"])?;
 
-    let [record] = records.as_slice() else {
-        eyre::bail!("expected one invocation, got {records:?}");
-    };
-    sim_assert_eq!(
-        record.args,
-        [
-            "check",
-            "--manifest-path",
-            "Cargo.toml",
-            "-p",
-            &b_id,
-            "--no-default-features",
-            "--features=",
-        ]
-        .map(String::from)
-    );
+    sim_assert_eq!(alias.len(), 1);
+    sim_assert_eq!(alias, typed);
     Ok(())
 }
 
