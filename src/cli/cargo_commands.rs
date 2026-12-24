@@ -82,6 +82,9 @@ pub(crate) fn subcommand_token_index(args: &[impl AsRef<str>]) -> Option<usize> 
     None
 }
 
+/// Whether `arg` is a global flag without a value that a command can follow.
+///
+/// `--help` is none: Cargo prints its help and never gets to the word behind it.
 pub(super) fn is_cargo_no_value_flag(arg: &str) -> bool {
     matches!(
         arg,
@@ -89,8 +92,6 @@ pub(super) fn is_cargo_no_value_flag(arg: &str) -> bool {
             | "--frozen"
             | "--locked"
             | "--offline"
-            | "-h"
-            | "--help"
             | "-V"
             | "--version"
             | "--list"
@@ -327,11 +328,17 @@ mod test {
     }
 
     #[test_util::test]
-    fn cargo_subcommand_handles_help_and_version_flags_before_subcommand() {
-        sim_assert_eq!(
-            cargo_subcommand(&["--verbose", "--help", "clippy"]),
-            CargoSubcommand::Lint
-        );
+    fn cargo_subcommand_is_absent_behind_a_help_flag() {
+        for flag in ["--help", "-h"] {
+            sim_assert_eq!(
+                cargo_subcommand(&["--verbose", flag, "clippy"]),
+                CargoSubcommand::Other
+            );
+        }
+    }
+
+    #[test_util::test]
+    fn cargo_subcommand_skips_flags_a_command_can_follow() {
         sim_assert_eq!(
             cargo_subcommand(&["-vv", "--frozen", "test"]),
             CargoSubcommand::Test

@@ -54,7 +54,7 @@ pub use target::TargetTriple;
 
 use cfg_eval::RustcCfgEvaluator;
 use cli::{Command, Options, cargo_subcommand, parse_arguments};
-use color_eyre::eyre;
+use color_eyre::eyre::{self, WrapErr as _};
 use invocation_args::GeneratedArgPlacement;
 use itertools::Itertools;
 use package::FeatureCombinationError;
@@ -228,6 +228,23 @@ fn print_help_or_version(bin_name: &str, options: &Options, cargo_args: &[String
     }
 }
 
+/// Changes to the directory `-C` names, and makes the manifest path absolute.
+///
+/// Cargo looks for the workspace and its config, and resolves relative paths, from there, and all
+/// children inherit it.
+fn enter_directory(options: &mut Options) -> eyre::Result<()> {
+    if let Some(directory) = &options.directory {
+        std::env::set_current_dir(directory)
+            .wrap_err_with(|| format!("failed to change to directory {}", directory.display()))?;
+    }
+    if let Some(manifest_path) = &mut options.manifest_path {
+        *manifest_path = manifest_path
+            .canonicalize()
+            .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))?;
+    }
+    Ok(())
+}
+
 fn load_metadata(options: &Options) -> eyre::Result<cargo_metadata::Metadata> {
     let mut cmd = cargo_metadata::MetadataCommand::new();
     if let Some(ref manifest_path) = options.manifest_path {
@@ -257,6 +274,8 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
     if print_help_or_version(bin_name, &options, &cargo_args) {
         return Ok(());
     }
+
+    enter_directory(&mut options)?;
 
     // Cargo discovers alias config from its working directory, which cargo-fc
     // children inherit, not from the workspace root.
@@ -426,12 +445,10 @@ fn prepare_cargo_command(
     // body supplied that separator: `lint = "run --package wrapper -- lint"`.
     // A normal run alias plus user args (`serve = "run --package app"`,
     // invoked as `cargo fc serve -- arg`) still needs Cargo-side matrix args.
-    let generated_arg_placement = if alias_expansion.expanded
-        && matches!(
-            cargo_subcommand(expanded_args.as_slice()),
-            cli::CargoSubcommand::Run
-        )
-        && alias_expansion.alias_provided_double_dash
+    let generated_arg_placement = if matches!(
+        cargo_subcommand(expanded_args.as_slice()),
+        cli::CargoSubcommand::Run
+    ) && alias_expansion.alias_provided_double_dash
     {
         GeneratedArgPlacement::AliasWrapper
     } else {

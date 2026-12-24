@@ -1,6 +1,6 @@
 //! CLI argument parsing and cargo-fc options.
 
-use color_eyre::eyre::{self, WrapErr};
+use color_eyre::eyre;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -64,6 +64,9 @@ pub enum Command {
 /// [`crate::run`] to drive command selection and filtering.
 #[derive(Debug, Default)]
 pub struct Options {
+    /// The directory cargo-fc changes to before it does anything else, from Cargo's global
+    /// `-C <dir>`.
+    pub directory: Option<PathBuf>,
     /// Optional path to the Cargo manifest that should be inspected.
     pub manifest_path: Option<PathBuf>,
     /// Explicit list of package names to include.
@@ -144,8 +147,8 @@ fn parse_bool(value: &str) -> Option<bool> {
 ///
 /// # Errors
 ///
-/// Returns an error if the manifest path passed via `--manifest-path` does
-/// not exist or can not be canonicalized.
+/// Returns an error if a flag has a missing or invalid value, or if flags
+/// contradict each other.
 pub fn parse_arguments(bin_name: &str) -> eyre::Result<(Options, Vec<String>)> {
     let args: Vec<String> = std::env::args_os()
         // Skip executable name
@@ -206,7 +209,6 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
     let mut index = 0usize;
     let mut state = SubcommandState::Pending;
     let mut matrix_tail = MatrixTail::default();
-    let mut raw_manifest_path: Option<PathBuf> = None;
 
     while let Some(arg) = args.get(index) {
         if arg == "--" {
@@ -235,7 +237,6 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
                 arg,
                 subcommand,
                 &mut options,
-                &mut raw_manifest_path,
                 &mut matrix_tail,
             )?;
             continue;
@@ -248,9 +249,7 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
             continue;
         }
 
-        if let Some(consumed) =
-            consume_value_option(args, index, &mut options, &mut raw_manifest_path)?
-        {
+        if let Some(consumed) = consume_value_option(args, index, &mut options)? {
             index += consumed;
             continue;
         }
@@ -261,9 +260,14 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
         }
 
         if state == SubcommandState::Pending {
-            if let Some(consumed) =
-                forward_leading_cargo_arg(args, index, arg, &mut forwarded, &mut state)
-            {
+            if let Some(consumed) = consume_leading_cargo_arg(
+                args,
+                index,
+                arg,
+                &mut options,
+                &mut forwarded,
+                &mut state,
+            )? {
                 index += consumed;
                 continue;
             }
@@ -292,13 +296,6 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
         forwarded.push(target);
     }
 
-    if let Some(manifest_path) = raw_manifest_path {
-        let manifest_path = manifest_path
-            .canonicalize()
-            .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))?;
-        options.manifest_path = Some(manifest_path);
-    }
-
     // Flags typed on the command line are one more config layer, held to the
     // same contradiction rules before they are overlaid onto the narrowest one.
     options.flags.normalize(FlagSource::CommandLine)?;
@@ -310,18 +307,17 @@ fn consume_value_option(
     args: &[String],
     index: usize,
     options: &mut Options,
-    raw_manifest_path: &mut Option<PathBuf>,
 ) -> eyre::Result<Option<usize>> {
     let Some(arg) = args.get(index).map(String::as_str) else {
         return Ok(None);
     };
 
     if let Some(value) = inline_value(arg, "--manifest-path") {
-        *raw_manifest_path = Some(PathBuf::from(value));
+        options.manifest_path = Some(PathBuf::from(value));
         return Ok(Some(1));
     }
     if arg == "--manifest-path" {
-        *raw_manifest_path = Some(PathBuf::from(next_value(args, index, arg)?));
+        options.manifest_path = Some(PathBuf::from(next_value(args, index, arg)?));
         return Ok(Some(2));
     }
 
@@ -518,7 +514,6 @@ fn consume_own_subcommand_arg(
     arg: &str,
     subcommand: OwnSubcommand,
     options: &mut Options,
-    raw_manifest_path: &mut Option<PathBuf>,
     matrix_tail: &mut MatrixTail,
 ) -> eyre::Result<usize> {
     // Checked before the positional below, which would otherwise read
@@ -530,8 +525,7 @@ fn consume_own_subcommand_arg(
     }
 
     if subcommand == OwnSubcommand::Matrix
-        && let Some(consumed) =
-            consume_matrix_arg(args, index, arg, options, raw_manifest_path, matrix_tail)?
+        && let Some(consumed) = consume_matrix_arg(args, index, arg, options, matrix_tail)?
     {
         return Ok(consumed);
     }
@@ -555,7 +549,6 @@ fn consume_matrix_arg(
     index: usize,
     arg: &str,
     options: &mut Options,
-    raw_manifest_path: &mut Option<PathBuf>,
     matrix_tail: &mut MatrixTail,
 ) -> eyre::Result<Option<usize>> {
     if is_locking_flag(arg) {
@@ -565,7 +558,7 @@ fn consume_matrix_arg(
         return Ok(Some(1));
     }
 
-    if let Some(consumed) = consume_value_option(args, index, options, raw_manifest_path)? {
+    if let Some(consumed) = consume_value_option(args, index, options)? {
         return Ok(Some(consumed));
     }
 
@@ -626,13 +619,7 @@ fn set_matrix_target(matrix_tail: &mut MatrixTail, triple: &str) -> eyre::Result
     if triple.is_empty() {
         eyre::bail!("--target requires a value");
     }
-    if let Some(existing) = &matrix_tail.target {
-        eyre::bail!(
-            "cargo-fc supports only one explicit --target at a time; got `{existing}` and `{triple}`"
-        );
-    }
-    matrix_tail.target = Some(triple.to_string());
-    Ok(())
+    crate::target::set_cli_target(&mut matrix_tail.target, triple.to_string())
 }
 
 /// Split `--flag=value` into the flag token and its inline value.
@@ -703,31 +690,41 @@ fn set_bool_flag(flags: &mut FlagConfig, flag: &str, value: Option<&str>) -> eyr
     Ok(true)
 }
 
-fn forward_leading_cargo_arg(
+fn consume_leading_cargo_arg(
     args: &[String],
     index: usize,
     arg: &str,
+    options: &mut Options,
     forwarded: &mut Vec<String>,
     state: &mut SubcommandState,
-) -> Option<usize> {
+) -> eyre::Result<Option<usize>> {
+    if arg == "-C" {
+        options.directory = Some(next_value(args, index, arg)?.into());
+        return Ok(Some(2));
+    }
+    if let Some(directory) = arg.strip_prefix("-C") {
+        let directory = directory.strip_prefix('=').unwrap_or(directory);
+        options.directory = Some(directory.into());
+        return Ok(Some(1));
+    }
     if arg.starts_with('+') || is_cargo_no_value_flag(arg) || cargo_flag_has_inline_value(arg) {
         forwarded.push(arg.to_string());
-        return Some(1);
+        return Ok(Some(1));
     }
     if cargo_flag_takes_value(arg) {
         forwarded.push(arg.to_string());
         if let Some(value) = args.get(index + 1) {
             forwarded.push(value.clone());
-            return Some(2);
+            return Ok(Some(2));
         }
-        return Some(1);
+        return Ok(Some(1));
     }
     if arg.starts_with('-') {
         *state = SubcommandState::Blocked;
         forwarded.push(arg.to_string());
-        return Some(1);
+        return Ok(Some(1));
     }
-    None
+    Ok(None)
 }
 
 fn inline_value<'a>(arg: &'a str, flag: &str) -> Option<&'a str> {

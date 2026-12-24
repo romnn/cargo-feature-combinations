@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// One recorded driver invocation.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 struct Recorded {
     cwd: PathBuf,
     args: Vec<String>,
@@ -164,6 +164,64 @@ fn relative_alias_path_resolves_from_invocation_directory() -> eyre::Result<()> 
     Ok(())
 }
 
+/// Cargo drops a global flag in front of an alias, so an alias that names a wrapper alias behind
+/// one runs as the wrapper does, with the generated args behind its `--`.
+#[test_util::test]
+fn alias_behind_a_global_flag_runs_as_the_alias_it_names() -> eyre::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.write_alias_config(indoc! {r#"
+        [alias]
+        tool = "run --manifest-path ../tool/Cargo.toml --"
+        quiet-tool = "--quiet tool"
+    "#})?;
+    let ws = fixture.path("ws")?;
+
+    let direct = fixture.run(&ws, &[], &["tool"])?;
+    let behind_flag = fixture.run(&ws, &[], &["quiet-tool"])?;
+
+    sim_assert_eq!(behind_flag, direct);
+    Ok(())
+}
+
+/// `-C <dir>` moves the whole run, as it does for Cargo: the workspace, its aliases, and a relative
+/// manifest path are looked up from there.
+#[test_util::test]
+fn directory_flag_moves_the_whole_run() -> eyre::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.write_alias_config(indoc! {r#"
+        [alias]
+        tool = "check --lib"
+    "#})?;
+    // The directory it starts in is a package as well, with the same name.
+    let outside = fixture.temp.child("outside");
+    outside.child("Cargo.toml").write_str(indoc! {r#"
+        [package]
+        name = "a"
+        version = "0.2.0"
+        edition = "2021"
+    "#})?;
+    outside.child("src/lib.rs").write_str("")?;
+    let ws = fixture.path("ws")?;
+    let outside = fixture.path("outside")?;
+
+    let expected = fixture.run(&ws, &[], &["-p", "a", "tool"])?;
+    for args in [
+        &["-C", "../ws", "-p", "a", "tool"][..],
+        &["-C../ws", "-p", "a", "tool"],
+        &["-C=../ws", "-p", "a", "tool"],
+        &[
+            "--manifest-path",
+            "crates/a/Cargo.toml",
+            "-C",
+            "../ws",
+            "tool",
+        ],
+    ] {
+        sim_assert_eq!(fixture.run(&outside, &[], args)?, expected);
+    }
+    Ok(())
+}
+
 /// A `CARGO_ALIAS_<NAME>` variable overrides the config-file alias, as in Cargo.
 #[test_util::test]
 fn env_alias_overrides_config_alias() -> eyre::Result<()> {
@@ -290,6 +348,13 @@ fn locking_flags_from_an_alias_reach_cargo_metadata() -> eyre::Result<()> {
     for (alias, args) in [
         (r#"ck = "check --locked""#, &["ck"][..]),
         (r#"ck = "check --locked""#, &["matrix", "ck"][..]),
+        (
+            indoc! {r#"
+                ck = "--quiet locked"
+                locked = "check --locked"
+            "#},
+            &["matrix", "ck"][..],
+        ),
         // Cargo expands this one itself, because it shadows a built-in command.
         (r#"t = "nextest run --locked""#, &["matrix", "t"][..]),
     ] {

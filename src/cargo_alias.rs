@@ -10,25 +10,42 @@
 //! subcommand visible to both, so `cargo fc lint` behaves like `cargo fc clippy`
 //! by default.
 
+use crate::cli;
 use crate::config::ResolvedEnv;
 use crate::print_warning;
 use color_eyre::eyre;
 use serde::Deserialize;
+use std::cell::LazyCell;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct AliasExpansion {
     pub(crate) args: Vec<String>,
-    pub(crate) expanded: bool,
     /// Whether a resolved alias body, not the user's trailing args, contributed
     /// a `--` separator. This is true for
     /// `lint = "run --package wrapper -- lint"` and false for
     /// `serve = "run --package app"` invoked as `cargo fc serve -- arg`.
     pub(crate) alias_provided_double_dash: bool,
-    /// Cargo's lockfile flags from the alias bodies, also those of an alias
+    /// The lockfile flags Cargo gets once every alias is expanded, also an alias
     /// left for Cargo to expand.
     pub(crate) locking_flags: Vec<String>,
+}
+
+/// The command line at one step of alias expansion.
+///
+/// Each alias builds the next one from it, and a step is kept or dropped as a
+/// whole, so nothing of a dropped step stays behind.
+#[derive(Clone)]
+struct CommandLine {
+    /// The words in front that no alias replaces: the user's toolchain and
+    /// global flags, behind a toolchain that an alias body starts with.
+    leading: Vec<String>,
+    /// The command and its arguments, behind the global flags of the alias
+    /// that named it.
+    command: Vec<String>,
+    /// Whether an alias body contributed a `--`.
+    alias_provided_double_dash: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,15 +132,13 @@ fn is_shadowable_builtin(token: &str) -> bool {
 }
 
 /// Expand a leading cargo command alias in `args` the way Cargo would when run
-/// from `cwd`, or from the directory a leading `-C <dir>` names.
+/// from `cwd`.
 ///
 /// A `CARGO_ALIAS_<NAME>` environment variable, as `env` resolves it, wins over
 /// the `[alias]` tables of the cargo config hierarchy Cargo discovers from that
 /// directory.
 ///
-/// Reports whether the argv changed so callers can preserve Cargo's alias
-/// argument placement for generated cargo-fc arguments. Expansion is iterative,
-/// since an alias may name another alias.
+/// Expansion is iterative, since an alias may name another alias.
 ///
 /// # Errors
 ///
@@ -141,105 +156,86 @@ pub(crate) fn expand_aliases_with_info(
 }
 
 fn expand_aliases_with_env(
-    args: Vec<String>,
+    mut args: Vec<String>,
     cwd: &Path,
     env_var: impl Fn(&str) -> Option<String>,
 ) -> eyre::Result<AliasExpansion> {
-    let unchanged = |args| AliasExpansion {
-        args,
-        expanded: false,
-        alias_provided_double_dash: false,
-        locking_flags: Vec::new(),
+    // A built-in command needs no alias, so the config files are read only for
+    // another name.
+    let file_aliases = LazyCell::new(|| load_aliases(cwd));
+    // An empty alias (`x = ""` / `x = []`) cannot stand in for the command, so
+    // its name stays.
+    let alias = |name: &str| {
+        resolve_alias(name, file_aliases.get(name), &env_var).filter(|body| !body.is_empty())
     };
-    let Some(first) = crate::cli::subcommand_token_index(&args) else {
-        return Ok(unchanged(args));
-    };
-    if args.get(first).is_none_or(|token| is_builtin(token)) {
-        return Ok(unchanged(args));
-    }
-    let config_dir = config_dir(args.get(..first).unwrap_or_default(), cwd);
-    let file_aliases = load_aliases(&config_dir);
-    let alias = |name: &str| resolve_alias(name, file_aliases.get(name), &env_var);
 
-    // Like Cargo, expansion replaces the leading token and goes on while the
-    // new leading token is another alias, so a body that starts with a flag or
-    // a `+toolchain` ends the chain and Cargo resolves the rest.
-    let mut args = args;
-    let mut rest = args.split_off(first);
+    let command = cli::subcommand_token_index(&args).unwrap_or(args.len());
+    let mut line = CommandLine {
+        command: args.split_off(command),
+        leading: args,
+        alias_provided_double_dash: false,
+    };
     let mut chain: Vec<String> = Vec::new();
-    let mut alias_provided_double_dash = false;
-    let mut locking_flags = Vec::new();
-    // The state before the chain first expanded a shadowable name, restored
-    // when the chain ends at a command cargo-fc has no policy for.
+    // The line before the chain first expanded a shadowable name.
     let mut before_shadowing = None;
-    while let Some(token) = rest.first().filter(|token| !is_builtin(token)).cloned() {
-        // An empty alias (`x = ""` / `x = []`) cannot stand in for the
-        // subcommand; leave args untouched rather than dropping the token.
-        let Some(expanded) = alias(&token).filter(|expanded| !expanded.is_empty()) else {
+    while let Some(index) = cli::subcommand_token_index(&line.command)
+        && let Some(name) = line.command.get(index).cloned()
+        && !is_builtin(&name)
+    {
+        let Some(mut body) = alias(&name) else {
             break;
         };
-        if let Some(first) = chain.first().filter(|_| chain.contains(&token)) {
+        // Cargo drops the global flags in front of an alias it expands, so only
+        // those of the last alias apply.
+        line.command.drain(..index);
+        if let Some(first) = chain.first().filter(|_| chain.contains(&name)) {
             eyre::bail!(
-                "alias {first} has unresolvable recursive definition: {} -> {token}",
+                "alias {first} has unresolvable recursive definition: {} -> {name}",
                 chain.join(" -> ")
             );
         }
-        if is_shadowable_builtin(&token) && before_shadowing.is_none() {
-            before_shadowing = Some((rest.clone(), chain.len(), alias_provided_double_dash));
+        if is_shadowable_builtin(&name) && before_shadowing.is_none() {
+            before_shadowing = Some(line.clone());
         }
-        alias_provided_double_dash |= expanded.iter().any(|arg| arg == "--");
-        locking_flags.extend(
-            expanded
-                .iter()
-                .filter(|arg| crate::cli::is_locking_flag(arg))
-                .cloned(),
-        );
-        rest.splice(..1, expanded);
-        chain.push(token);
+        chain.push(name);
+        // Only cargo-fc knows a toolchain in an alias body, and it reads one
+        // from the first argument, so it moves to the front.
+        let toolchain = cli::rustup_toolchain(&body).map(|_| body.remove(0));
+        line = CommandLine {
+            leading: toolchain.into_iter().chain(line.leading).collect(),
+            alias_provided_double_dash: line.alias_provided_double_dash
+                || body.iter().any(|arg| arg == "--"),
+            command: body
+                .into_iter()
+                .chain(line.command.into_iter().skip(1))
+                .collect(),
+        };
     }
+
+    // Cargo runs this line, also when cargo-fc hands it a shadowed alias instead.
+    let locking_flags = line
+        .leading
+        .iter()
+        .chain(&line.command)
+        .take_while(|arg| *arg != "--")
+        .filter(|arg| cli::is_locking_flag(arg))
+        .cloned()
+        .collect();
 
     // A shadowed built-in keeps its built-in meaning unless its alias resolves
     // to a command cargo-fc plans for, so `t = "nextest run"` still plans as
     // `test` while `c = "clippy"` plans as `clippy`.
-    let ends_at_known_command = rest
-        .first()
-        .and_then(|token| crate::cli::builtin_canonical_command(token))
-        .is_some();
-    if let Some((saved_rest, saved_chain, saved_double_dash)) = before_shadowing
-        && !ends_at_known_command
-    {
-        rest = saved_rest;
-        chain.truncate(saved_chain);
-        alias_provided_double_dash = saved_double_dash;
-    }
-
-    args.extend(rest);
+    let ends_at_known_command = cli::cargo_subcommand_token(&line.command)
+        .is_some_and(|command| cli::builtin_canonical_command(&command).is_some());
+    let line = match before_shadowing {
+        Some(before) if !ends_at_known_command => before,
+        _ => line,
+    };
     Ok(AliasExpansion {
-        args,
-        expanded: !chain.is_empty(),
-        alias_provided_double_dash,
+        args: [line.leading, line.command].concat(),
+        alias_provided_double_dash: line.alias_provided_double_dash,
         locking_flags,
     })
-}
-
-/// The directory Cargo reads config from: `cwd`, or the directory a global
-/// `-C <dir>` or `-C<dir>` among the args before the subcommand names.
-fn config_dir(global_args: &[String], cwd: &Path) -> PathBuf {
-    let mut dir = None;
-    let mut args = global_args.iter();
-    while let Some(arg) = args.next() {
-        if arg == "-C" {
-            dir = args.next().map(String::as_str);
-        } else if let Some(value) = arg.strip_prefix("-C") {
-            dir = Some(value);
-        }
-    }
-    let Some(dir) = dir else {
-        return cwd.to_path_buf();
-    };
-    // Resolve `..` so the walk over ancestors starts where Cargo moves to.
-    let dir = cwd.join(dir);
-    std::fs::canonicalize(&dir).unwrap_or(dir)
 }
 
 /// Combine an alias's config-file value with its `CARGO_ALIAS_<NAME>`
@@ -542,24 +538,120 @@ mod tests {
         Ok(())
     }
 
-    /// A body that starts with a flag ends the chain, leaving the rest to
-    /// Cargo, and a shadowed short form reached that way keeps its meaning.
+    /// Global flags in front of an alias's command do not hide that the command
+    /// is another alias.
+    /// As in Cargo, those of the last alias apply, beside the user's own.
     #[test_util::test]
-    fn chain_stops_at_a_leading_flag() -> eyre::Result<()> {
+    fn chain_goes_on_behind_global_flags() -> eyre::Result<()> {
+        struct Case {
+            typed: &'static [&'static str],
+            args: &'static [&'static str],
+            locking_flags: &'static [&'static str],
+        }
+
         let tmp = TempDir::new()?;
         write(
             &tmp,
             indoc! {r#"
                 [alias]
                 outer = "--quiet inner"
-                inner = "clippy"
-                c = "--quiet inner"
+                inner = "--quiet check"
+                nightly = "+nightly lint"
+                lint = "--quiet clippy"
+                check-ci = ["--config", "+ci.toml", "check"]
+                deep = "+nightly --offline locked"
+                locked = "--locked check"
+                wrapper = "run --package wrapper -- lint --offline"
+                c = "--frozen lint"
+                t = "+nightly nextest run"
+                r = "--quiet step"
+                step = "--locked runner"
+                runner = "nextest run"
+                left = "--locked t"
+                manual = "--help outer"
+                short = "--locked b"
             "#},
         )?;
-        let expand = |name: &str| expand_aliases(vec![name.to_string()], tmp.path());
 
-        assert_eq!(expand("outer"), ["--quiet", "inner"]);
-        assert_eq!(expand("c"), ["c"]);
+        for case in [
+            // Cargo rejects a repeated `--quiet`, so the outer one must go.
+            Case {
+                typed: &["outer"],
+                args: &["--quiet", "check"],
+                locking_flags: &[],
+            },
+            // The toolchain of an earlier alias stays, unlike its flags.
+            Case {
+                typed: &["nightly"],
+                args: &["+nightly", "--quiet", "clippy"],
+                locking_flags: &[],
+            },
+            // The value of a flag is no toolchain.
+            Case {
+                typed: &["check-ci"],
+                args: &["--config", "+ci.toml", "check"],
+                locking_flags: &[],
+            },
+            // Cargo prints its help and never gets to `outer`.
+            Case {
+                typed: &["manual"],
+                args: &["--help", "outer"],
+                locking_flags: &[],
+            },
+            // The user's own flags stay, behind the toolchain.
+            Case {
+                typed: &["-v", "deep", "--workspace"],
+                args: &["+nightly", "-v", "--locked", "check", "--workspace"],
+                locking_flags: &["--locked"],
+            },
+            // Behind `--`, a flag belongs to the program.
+            Case {
+                typed: &["wrapper"],
+                args: &["run", "--package", "wrapper", "--", "lint", "--offline"],
+                locking_flags: &[],
+            },
+            // A shadowed short form is followed to the command it ends at.
+            Case {
+                typed: &["c"],
+                args: &["--quiet", "clippy"],
+                locking_flags: &[],
+            },
+            // Left to Cargo, it brings nothing from the aliases behind it, and
+            // Cargo drops the `--locked` of `step`.
+            Case {
+                typed: &["t"],
+                args: &["t"],
+                locking_flags: &[],
+            },
+            Case {
+                typed: &["r"],
+                args: &["r"],
+                locking_flags: &[],
+            },
+            // The same goes for a flag in front of the shadowed alias.
+            Case {
+                typed: &["left"],
+                args: &["t"],
+                locking_flags: &[],
+            },
+            // A short form without an alias is a command.
+            Case {
+                typed: &["short"],
+                args: &["--locked", "b"],
+                locking_flags: &["--locked"],
+            },
+        ] {
+            let typed = case.typed.iter().map(ToString::to_string).collect();
+
+            let expansion = expand_aliases_with_env(typed, tmp.path(), |_| None)?;
+
+            assert_eq!(expansion.args, case.args, "{:?}", case.typed);
+            assert_eq!(
+                expansion.locking_flags, case.locking_flags,
+                "{:?}",
+                case.typed
+            );
+        }
         Ok(())
     }
 
@@ -580,53 +672,6 @@ mod tests {
         let out = expand_aliases(vec!["unused".to_string()], tmp.path());
 
         assert_eq!(out, ["+nightly", "udeps", "--all-targets"]);
-        Ok(())
-    }
-
-    /// `-C ..` leaves a directory, so that directory's aliases no longer apply.
-    #[test_util::test]
-    fn c_to_a_parent_leaves_the_child_directory_aliases_behind() -> eyre::Result<()> {
-        let tmp = TempDir::new()?;
-        let child = tmp.child("child");
-        child.child(".cargo").create_dir_all()?;
-        child.child(".cargo/config.toml").write_str(indoc! {r#"
-            [alias]
-            t = "test --no-run"
-        "#})?;
-
-        let out = expand_aliases(
-            vec!["-C".to_string(), "..".to_string(), "t".to_string()],
-            child.path(),
-        );
-
-        assert_eq!(out, ["-C", "..", "t"]);
-        Ok(())
-    }
-
-    /// `-C <dir>` moves Cargo, and so its config discovery, to `<dir>`.
-    #[test_util::test]
-    fn reads_aliases_from_the_directory_c_names() -> eyre::Result<()> {
-        let tmp = TempDir::new()?;
-        write(
-            &tmp,
-            indoc! {r#"
-                [alias]
-                t = "test --no-run"
-            "#},
-        )?;
-        let elsewhere = TempDir::new()?;
-        let ws = tmp.path().to_string_lossy().into_owned();
-
-        let here = expand_aliases(vec!["t".to_string()], elsewhere.path());
-        let moved = expand_aliases(
-            vec!["-C".to_string(), ws.clone(), "t".to_string()],
-            elsewhere.path(),
-        );
-        let inline = expand_aliases(vec![format!("-C{ws}"), "t".to_string()], elsewhere.path());
-
-        assert_eq!(here, ["t"]);
-        assert_eq!(moved, ["-C", ws.as_str(), "test", "--no-run"]);
-        assert_eq!(inline, [format!("-C{ws}").as_str(), "test", "--no-run"]);
         Ok(())
     }
 
