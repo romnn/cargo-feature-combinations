@@ -295,6 +295,8 @@ const MATRIX_HELP_TEXT: &str = indoc! {r#"
         -p, --package <name>    Include only this workspace package (repeatable)
         --exclude <name>        Exclude a workspace package (repeatable)
         --manifest-path <path>  Path to Cargo.toml to inspect
+        --workspace             Start from every workspace member, also when the
+                                manifest path names one package
         --packages-only         Emit one row per package-target instead of one row
                                 per feature combination
         --maximal-features      Keep only maximal feature sets: those that are not

@@ -85,6 +85,7 @@ fn selection_is_read_from_the_command_line_and_from_aliases() -> eyre::Result<()
         ("ws", &[][..], &all[..]),
         ("", &manifest, &["root"]),
         ("", &[&manifest[..], &["--workspace"]].concat(), &all),
+        ("", &[&manifest[..], &["--all"]].concat(), &all),
         ("ws", &["ck-app"], &["app"]),
         ("ws", &["ck-old"], &all),
         ("ws", &["ck-rest"], &["app", "root"]),
@@ -99,6 +100,17 @@ fn selection_is_read_from_the_command_line_and_from_aliases() -> eyre::Result<()
             "{args:?}"
         );
     }
+    Ok(())
+}
+
+/// An empty variable in `-p=$PACKAGE` must not select the whole workspace.
+#[test_util::test]
+fn an_empty_package_name_is_an_error() -> eyre::Result<()> {
+    let temp = fixture()?;
+
+    let output = cargo_fc(&temp.path().join("ws"), &["matrix", "-p="])?;
+
+    assert!(!output.status.success());
     Ok(())
 }
 

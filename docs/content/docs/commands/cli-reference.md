@@ -31,7 +31,7 @@ Both are cargo-fc's own subcommands: they print and exit, so they parse everythi
 | `-h`, `--help` | Print help information. |
 | `-V`, `--version` | Print version information. |
 | `--manifest-path <path>` | Path to the `Cargo.toml` to inspect. |
-| `--workspace` | Start from every workspace member, also when `--manifest-path` names one package. |
+| `--workspace`, `--all` | Start from every workspace member, also when `--manifest-path` names one package. |
 | `-p`, `--package <name>` | Include only this workspace package (repeatable). |
 | `--exclude <name>` | Exclude a workspace package (repeatable). Pairs with `--workspace` for Cargo-compatible selection. |
 | `--diagnostics-only` | Show only diagnostics (warnings/errors) per combination. Requires a command that emits rustc JSON diagnostics (`build`, `check`, `clippy`, `doc`, or an equivalent alias/wrapper). |
