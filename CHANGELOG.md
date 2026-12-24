@@ -40,6 +40,8 @@
   `--maximal-features` dropped one that a larger combination contains (#56).
 - `cargo fc matrix` now applies `--env`, `--unset-env` and `+toolchain` when it
   plans, so it previews the run with the same arguments (#50).
+- `-C <dir>` now moves the whole run. The workspace used to be looked up from the
+  current directory, so the wrong packages were checked and reported (#60).
 - `--locked`, `--offline` and `--frozen` in a cargo alias, such as
   `ck = "check --offline"`, now also apply to the `cargo metadata` call before
   the builds (#54).

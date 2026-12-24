@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// One recorded driver invocation.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 struct Recorded {
     cwd: PathBuf,
     args: Vec<String>,
@@ -161,6 +161,35 @@ fn relative_alias_path_resolves_from_invocation_directory() -> eyre::Result<()> 
         .collect();
     let actual: Vec<_> = records.into_iter().map(|r| (r.cwd, r.args)).collect();
     sim_assert_eq!(actual, expected);
+    Ok(())
+}
+
+/// `-C <dir>` moves the whole run, as it does for Cargo: the workspace, its aliases, and a relative
+/// manifest path are looked up from there.
+#[test_util::test]
+fn directory_flag_moves_the_whole_run() -> eyre::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.write_alias_config(indoc! {r#"
+        [alias]
+        tool = "check --lib"
+    "#})?;
+    let ws = fixture.path("ws")?;
+    let outside = fixture.path("outside")?;
+
+    let expected = fixture.run(&ws, &[], &["-p", "a", "tool"])?;
+    for args in [
+        &["-C", "../ws", "-p", "a", "tool"][..],
+        &["-C../ws", "-p", "a", "tool"],
+        &[
+            "--manifest-path",
+            "crates/a/Cargo.toml",
+            "-C",
+            "../ws",
+            "tool",
+        ],
+    ] {
+        sim_assert_eq!(fixture.run(&outside, &[], args)?, expected);
+    }
     Ok(())
 }
 

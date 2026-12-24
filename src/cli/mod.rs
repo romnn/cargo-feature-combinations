@@ -2,7 +2,7 @@
 
 use color_eyre::eyre::{self, WrapErr};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::config::env::{validate_name, validate_value};
 use crate::config::{EnvValue, FlagConfig, FlagSource};
@@ -64,6 +64,9 @@ pub enum Command {
 /// [`crate::run`] to drive command selection and filtering.
 #[derive(Debug, Default)]
 pub struct Options {
+    /// The directory cargo-fc changes to before it does anything else, from Cargo's global
+    /// `-C <dir>`.
+    pub directory: Option<PathBuf>,
     /// Optional path to the Cargo manifest that should be inspected.
     pub manifest_path: Option<PathBuf>,
     /// Explicit list of package names to include.
@@ -261,9 +264,14 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
         }
 
         if state == SubcommandState::Pending {
-            if let Some(consumed) =
-                forward_leading_cargo_arg(args, index, arg, &mut forwarded, &mut state)
-            {
+            if let Some(consumed) = consume_leading_cargo_arg(
+                args,
+                index,
+                arg,
+                &mut options,
+                &mut forwarded,
+                &mut state,
+            )? {
                 index += consumed;
                 continue;
             }
@@ -293,10 +301,10 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
     }
 
     if let Some(manifest_path) = raw_manifest_path {
-        let manifest_path = manifest_path
-            .canonicalize()
-            .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))?;
-        options.manifest_path = Some(manifest_path);
+        options.manifest_path = Some(resolve_manifest_path(
+            &manifest_path,
+            options.directory.as_deref(),
+        )?);
     }
 
     // Flags typed on the command line are one more config layer, held to the
@@ -703,31 +711,49 @@ fn set_bool_flag(flags: &mut FlagConfig, flag: &str, value: Option<&str>) -> eyr
     Ok(true)
 }
 
-fn forward_leading_cargo_arg(
+/// The absolute form of `--manifest-path`, which is relative to the directory `-C` names.
+fn resolve_manifest_path(manifest_path: &Path, directory: Option<&Path>) -> eyre::Result<PathBuf> {
+    directory
+        .unwrap_or(Path::new(""))
+        .join(manifest_path)
+        .canonicalize()
+        .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))
+}
+
+fn consume_leading_cargo_arg(
     args: &[String],
     index: usize,
     arg: &str,
+    options: &mut Options,
     forwarded: &mut Vec<String>,
     state: &mut SubcommandState,
-) -> Option<usize> {
+) -> eyre::Result<Option<usize>> {
+    if arg == "-C" {
+        options.directory = Some(next_value(args, index, arg)?.into());
+        return Ok(Some(2));
+    }
+    if let Some(directory) = arg.strip_prefix("-C") {
+        options.directory = Some(directory.into());
+        return Ok(Some(1));
+    }
     if arg.starts_with('+') || is_cargo_no_value_flag(arg) || cargo_flag_has_inline_value(arg) {
         forwarded.push(arg.to_string());
-        return Some(1);
+        return Ok(Some(1));
     }
     if cargo_flag_takes_value(arg) {
         forwarded.push(arg.to_string());
         if let Some(value) = args.get(index + 1) {
             forwarded.push(value.clone());
-            return Some(2);
+            return Ok(Some(2));
         }
-        return Some(1);
+        return Ok(Some(1));
     }
     if arg.starts_with('-') {
         *state = SubcommandState::Blocked;
         forwarded.push(arg.to_string());
-        return Some(1);
+        return Ok(Some(1));
     }
-    None
+    Ok(None)
 }
 
 fn inline_value<'a>(arg: &'a str, flag: &str) -> Option<&'a str> {

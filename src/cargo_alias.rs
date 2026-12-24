@@ -115,7 +115,7 @@ fn is_shadowable_builtin(token: &str) -> bool {
 }
 
 /// Expand a leading cargo command alias in `args` the way Cargo would when run
-/// from `cwd`, or from the directory a leading `-C <dir>` names.
+/// from `cwd`.
 ///
 /// A `CARGO_ALIAS_<NAME>` environment variable, as `env` resolves it, wins over
 /// the `[alias]` tables of the cargo config hierarchy Cargo discovers from that
@@ -157,8 +157,7 @@ fn expand_aliases_with_env(
     if args.get(first).is_none_or(|token| is_builtin(token)) {
         return Ok(unchanged(args));
     }
-    let config_dir = config_dir(args.get(..first).unwrap_or_default(), cwd);
-    let file_aliases = load_aliases(&config_dir);
+    let file_aliases = load_aliases(cwd);
     let alias = |name: &str| resolve_alias(name, file_aliases.get(name), &env_var);
 
     // Like Cargo, expansion replaces the leading token and goes on while the
@@ -220,26 +219,6 @@ fn expand_aliases_with_env(
         alias_provided_double_dash,
         locking_flags,
     })
-}
-
-/// The directory Cargo reads config from: `cwd`, or the directory a global
-/// `-C <dir>` or `-C<dir>` among the args before the subcommand names.
-fn config_dir(global_args: &[String], cwd: &Path) -> PathBuf {
-    let mut dir = None;
-    let mut args = global_args.iter();
-    while let Some(arg) = args.next() {
-        if arg == "-C" {
-            dir = args.next().map(String::as_str);
-        } else if let Some(value) = arg.strip_prefix("-C") {
-            dir = Some(value);
-        }
-    }
-    let Some(dir) = dir else {
-        return cwd.to_path_buf();
-    };
-    // Resolve `..` so the walk over ancestors starts where Cargo moves to.
-    let dir = cwd.join(dir);
-    std::fs::canonicalize(&dir).unwrap_or(dir)
 }
 
 /// Combine an alias's config-file value with its `CARGO_ALIAS_<NAME>`
@@ -580,53 +559,6 @@ mod tests {
         let out = expand_aliases(vec!["unused".to_string()], tmp.path());
 
         assert_eq!(out, ["+nightly", "udeps", "--all-targets"]);
-        Ok(())
-    }
-
-    /// `-C ..` leaves a directory, so that directory's aliases no longer apply.
-    #[test_util::test]
-    fn c_to_a_parent_leaves_the_child_directory_aliases_behind() -> eyre::Result<()> {
-        let tmp = TempDir::new()?;
-        let child = tmp.child("child");
-        child.child(".cargo").create_dir_all()?;
-        child.child(".cargo/config.toml").write_str(indoc! {r#"
-            [alias]
-            t = "test --no-run"
-        "#})?;
-
-        let out = expand_aliases(
-            vec!["-C".to_string(), "..".to_string(), "t".to_string()],
-            child.path(),
-        );
-
-        assert_eq!(out, ["-C", "..", "t"]);
-        Ok(())
-    }
-
-    /// `-C <dir>` moves Cargo, and so its config discovery, to `<dir>`.
-    #[test_util::test]
-    fn reads_aliases_from_the_directory_c_names() -> eyre::Result<()> {
-        let tmp = TempDir::new()?;
-        write(
-            &tmp,
-            indoc! {r#"
-                [alias]
-                t = "test --no-run"
-            "#},
-        )?;
-        let elsewhere = TempDir::new()?;
-        let ws = tmp.path().to_string_lossy().into_owned();
-
-        let here = expand_aliases(vec!["t".to_string()], elsewhere.path());
-        let moved = expand_aliases(
-            vec!["-C".to_string(), ws.clone(), "t".to_string()],
-            elsewhere.path(),
-        );
-        let inline = expand_aliases(vec![format!("-C{ws}"), "t".to_string()], elsewhere.path());
-
-        assert_eq!(here, ["t"]);
-        assert_eq!(moved, ["-C", ws.as_str(), "test", "--no-run"]);
-        assert_eq!(inline, [format!("-C{ws}").as_str(), "test", "--no-run"]);
         Ok(())
     }
 

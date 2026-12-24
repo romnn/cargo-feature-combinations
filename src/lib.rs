@@ -54,7 +54,7 @@ pub use target::TargetTriple;
 
 use cfg_eval::RustcCfgEvaluator;
 use cli::{Command, Options, cargo_subcommand, parse_arguments};
-use color_eyre::eyre;
+use color_eyre::eyre::{self, WrapErr as _};
 use invocation_args::GeneratedArgPlacement;
 use itertools::Itertools;
 use package::FeatureCombinationError;
@@ -256,6 +256,13 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
     let (mut options, cargo_args) = parse_arguments(bin_name)?;
     if print_help_or_version(bin_name, &options, &cargo_args) {
         return Ok(());
+    }
+
+    // Cargo looks for the workspace and its config, and resolves relative paths, from the
+    // directory `-C` names, and so do all children.
+    if let Some(directory) = &options.directory {
+        std::env::set_current_dir(directory)
+            .wrap_err_with(|| format!("failed to change to directory {}", directory.display()))?;
     }
 
     // Cargo discovers alias config from its working directory, which cargo-fc
