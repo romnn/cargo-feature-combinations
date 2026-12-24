@@ -11,10 +11,17 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Default, Deserialize)]
+/// The config files Cargo discovers from a directory, from lowest to highest precedence.
+#[derive(Debug)]
 pub(crate) struct CargoConfig {
+    files: Vec<Source>,
+}
+
+/// What one TOML source defines: a config file or a `--config` argument.
+#[derive(Debug, Default, Deserialize)]
+struct Source {
     #[serde(default)]
-    pub(crate) alias: BTreeMap<String, StringList>,
+    alias: BTreeMap<String, StringList>,
     #[serde(default)]
     build: BuildConfig,
 }
@@ -32,6 +39,13 @@ pub(crate) enum StringList {
     Str(String),
 }
 
+/// A value with every source that defines it applied.
+pub(crate) struct Resolved {
+    pub(crate) value: StringList,
+    /// Whether the environment variable replaces what the other sources define.
+    pub(crate) from_variable: bool,
+}
+
 impl StringList {
     /// Splits a string on whitespace without shell quoting, as Cargo does for
     /// an alias, so `cargo fc <alias>` runs exactly the argv `cargo <alias>`
@@ -43,100 +57,127 @@ impl StringList {
         }
     }
 
-    /// The value once `nearer`, a definition of higher precedence, applies:
-    /// like Cargo, it replaces a string but extends an array.
-    pub(crate) fn overlaid(self, nearer: Self) -> Self {
-        match self {
-            StringList::Str(_) => nearer,
-            StringList::List(mut farther) => {
-                farther.extend(nearer.into_tokens());
-                StringList::List(farther)
+    /// The value once `later`, the next TOML source in Cargo's order, defines it too.
+    ///
+    /// An array extends an array, and a string replaces a string.
+    /// Cargo rejects a mix of the two.
+    fn merged(self, later: Self) -> Self {
+        match (self, later) {
+            (StringList::List(mut list), StringList::List(more)) => {
+                list.extend(more);
+                StringList::List(list)
             }
+            (_, later) => later,
         }
+    }
+
+    /// Resolves a value as Cargo does from what its config files, its `--config` arguments and
+    /// the value's environment variable define, or returns `None` if nothing defines it.
+    ///
+    /// `files` and `args` are each in the order Cargo reads them.
+    /// Cargo merges the files, then the arguments, and applies the variable to the result, so
+    /// the variable is not one more source in that order.
+    pub(crate) fn resolve(
+        files: impl Iterator<Item = Self>,
+        args: impl Iterator<Item = Self>,
+        variable: Option<String>,
+    ) -> Option<Resolved> {
+        let args = args.reduce(Self::merged);
+        let from_arg = args.is_some();
+        let toml = files.chain(args).reduce(Self::merged);
+        // An empty variable adds nothing to an array, and Cargo rejects one in place of a string.
+        let variable = variable.filter(|variable| !variable.trim().is_empty());
+        let (value, from_variable) = match (toml, variable) {
+            // The variable's words extend an array, wherever that comes from.
+            (Some(StringList::List(mut list)), Some(variable)) => {
+                list.extend(variable.split_whitespace().map(str::to_owned));
+                (StringList::List(list), false)
+            }
+            // The variable replaces a string of the files, but not one of an argument.
+            (Some(StringList::Str(_)) | None, Some(variable)) if !from_arg => {
+                (StringList::Str(variable), true)
+            }
+            (toml, _) => (toml?, false),
+        };
+        Some(Resolved {
+            value,
+            from_variable,
+        })
     }
 }
 
 impl CargoConfig {
-    /// Loads and merges the config files Cargo discovers from `cwd`.
+    /// Loads the config files Cargo discovers from `cwd`.
     pub(crate) fn load(cwd: &Path) -> Self {
-        let mut config = Self::default();
-        for path in config_paths(cwd) {
-            config.overlay(Self::read(&path));
-        }
-        config
+        let files = config_paths(cwd)
+            .iter()
+            .map(|path| Source::read(path))
+            .collect();
+        Self { files }
+    }
+
+    /// What each config file that defines the alias `name` says, in Cargo's order.
+    pub(crate) fn alias(&self, name: &str) -> impl Iterator<Item = StringList> {
+        self.files
+            .iter()
+            .filter_map(move |file| file.alias.get(name).cloned())
     }
 
     /// The targets Cargo builds for when a command names none, or an empty list
     /// if that is the host.
     ///
-    /// `config_args` holds the values of Cargo's `--config` flags, which win over
-    /// `CARGO_BUILD_TARGET` as `env` resolves it, which wins over the files.
+    /// `config_args` holds the values of Cargo's `--config` flags, each a TOML `key = value` or
+    /// the path of a file, and `env` resolves `CARGO_BUILD_TARGET`.
     pub(crate) fn default_targets(
-        mut self,
+        &self,
         config_args: &[String],
         cwd: &Path,
         env: &ResolvedEnv,
     ) -> Vec<EffectiveTarget> {
-        let mut source = TargetSource::CargoConfig;
-        let variable = env
-            .effective_var("CARGO_BUILD_TARGET")
-            .and_then(|triple| triple.into_string().ok())
-            .filter(|triple| !triple.trim().is_empty());
-        if let Some(triple) = variable {
-            if !matches!(self.build.target, Some(StringList::List(_))) {
-                source = TargetSource::CargoBuildTargetEnv;
-            }
-            self.overlay_target(StringList::Str(triple));
-        }
-        for arg in config_args {
+        let files = self
+            .files
+            .iter()
+            .filter_map(|file| file.build.target.clone());
+        let args = config_args.iter().filter_map(|arg| {
             let file = cwd.join(arg);
-            let config: Self = if file.is_file() {
-                Self::read(&file)
+            let source = if file.is_file() {
+                Source::read(&file)
             } else {
                 // Cargo reports a malformed argument once it runs.
                 toml::from_str(arg).unwrap_or_default()
             };
-            if let Some(target) = config.build.target {
-                source = TargetSource::CargoConfig;
-                self.overlay_target(target);
-            }
-        }
+            source.build.target
+        });
+        let variable = env
+            .effective_var("CARGO_BUILD_TARGET")
+            .and_then(|variable| variable.into_string().ok());
+        let Some(resolved) = StringList::resolve(files, args, variable) else {
+            return Vec::new();
+        };
 
-        let targets = match self.build.target {
-            Some(StringList::List(targets)) => targets,
-            Some(StringList::Str(target)) => vec![target],
-            None => Vec::new(),
+        let source = if resolved.from_variable {
+            TargetSource::CargoBuildTargetEnv
+        } else {
+            TargetSource::CargoConfig
+        };
+        let targets = match resolved.value {
+            StringList::List(targets) => targets,
+            StringList::Str(target) => vec![target],
         };
         let mut effective = Vec::<EffectiveTarget>::new();
         for target in targets {
             let triple = TargetTriple(target.trim().to_string());
-            if !triple.0.is_empty() && !effective.iter().any(|target| target.triple == triple) {
+            if !triple.as_str().is_empty()
+                && !effective.iter().any(|target| target.triple == triple)
+            {
                 effective.push(EffectiveTarget { triple, source });
             }
         }
         effective
     }
+}
 
-    fn overlay(&mut self, nearer: Self) {
-        for (name, value) in nearer.alias {
-            let value = match self.alias.remove(&name) {
-                Some(farther) => farther.overlaid(value),
-                None => value,
-            };
-            self.alias.insert(name, value);
-        }
-        if let Some(target) = nearer.build.target {
-            self.overlay_target(target);
-        }
-    }
-
-    fn overlay_target(&mut self, nearer: StringList) {
-        self.build.target = Some(match self.build.target.take() {
-            Some(farther) => farther.overlaid(nearer),
-            None => nearer,
-        });
-    }
-
+impl Source {
     /// Reads one config file, warning about one that cannot be used.
     fn read(path: &Path) -> Self {
         let contents = match std::fs::read_to_string(path) {
@@ -147,17 +188,17 @@ impl CargoConfig {
                 return Self::default();
             }
         };
-        let mut config: Self = match toml::from_str(&contents) {
-            Ok(config) => config,
+        let mut source: Self = match toml::from_str(&contents) {
+            Ok(source) => source,
             Err(err) => {
                 print_warning!("failed to parse cargo config {}: {err}", path.display());
                 return Self::default();
             }
         };
-        // Cargo resolves the path of a custom target from the directory that
-        // holds `.cargo`.
+        // Cargo resolves the path of a custom target from the parent of the file's directory,
+        // which holds `.cargo` for a file it discovers.
         let root = path.parent().and_then(Path::parent);
-        let targets = match &mut config.build.target {
+        let targets = match &mut source.build.target {
             Some(StringList::List(targets)) => targets.as_mut_slice(),
             Some(StringList::Str(target)) => std::slice::from_mut(target),
             None => &mut [],
@@ -167,7 +208,7 @@ impl CargoConfig {
                 *target = root.join(&target).to_string_lossy().into_owned();
             }
         }
-        config
+        source
     }
 }
 
@@ -224,83 +265,164 @@ mod tests {
     use color_eyre::eyre;
     use similar_asserts::assert_eq as sim_assert_eq;
 
-    /// The default targets below `outer/inner`, which has a config file at each level.
-    fn default_targets(
-        outer: &str,
-        inner: &str,
-        env: Option<&str>,
-        args: &[&str],
-    ) -> eyre::Result<Vec<(String, TargetSource)>> {
+    /// What defines `build.target` for a command run in `outer/inner`, and what Cargo makes of it.
+    struct Case {
+        /// The config file of `outer`.
+        outer: &'static str,
+        /// The config file of `outer/inner`.
+        inner: &'static str,
+        /// The values of the `--config` flags.
+        args: &'static [&'static str],
+        /// `CARGO_BUILD_TARGET`.
+        variable: Option<&'static str>,
+        /// The targets, with paths below the directory that holds `outer` starting at `/outer`.
+        targets: &'static [&'static str],
+        /// The source of every target.
+        source: TargetSource,
+    }
+
+    /// Nothing defines a target, so Cargo builds for the host.
+    const HOST: Case = Case {
+        outer: "",
+        inner: "",
+        args: &[],
+        variable: None,
+        targets: &[],
+        source: TargetSource::CargoConfig,
+    };
+
+    #[test_util::test]
+    fn default_targets_follow_cargo_for_every_mix_of_sources() -> eyre::Result<()> {
         let temp = TempDir::new()?;
-        temp.child("outer/.cargo/config.toml").write_str(outer)?;
-        temp.child("outer/inner/.cargo/config.toml")
-            .write_str(inner)?;
-        temp.child("outer/inner/extra/ci.toml")
-            .write_str(r#"build.target = "from-file""#)?;
-        let cwd = temp.child("outer/inner").to_path_buf();
-        let mut resolved = ResolvedEnv::default();
-        // An empty value keeps the caller's own variable out, and Cargo ignores one.
-        resolved.set(
-            "CARGO_BUILD_TARGET".to_string(),
-            EnvValue::from_validated(env.unwrap_or_default().to_string()),
-        );
-        let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+        let cwd = temp.child("outer/inner");
+        cwd.child("extra/ci.toml")
+            .write_str(r#"build.target = "specs/ci.json""#)?;
         let root = temp.path().to_string_lossy().into_owned();
-        Ok(CargoConfig::load(&cwd)
-            .default_targets(&args, &cwd, &resolved)
-            .into_iter()
-            .map(|target| (target.triple.0.replace(&root, ""), target.source))
-            .collect())
-    }
 
-    #[test_util::test]
-    fn the_target_of_highest_precedence_wins() -> eyre::Result<()> {
-        let outer = r#"build.target = "outer""#;
-        let inner = r#"build.target = "inner""#;
-        let config = |triple: &str| vec![(triple.to_string(), TargetSource::CargoConfig)];
+        let cases = [
+            HOST,
+            // The nearest file's string replaces the others.
+            Case {
+                outer: r#"build.target = "outer""#,
+                inner: r#"build.target = "inner""#,
+                targets: &["inner"],
+                ..HOST
+            },
+            // The variable replaces a string of the files, and stands alone without one.
+            Case {
+                outer: r#"build.target = "outer""#,
+                variable: Some("variable"),
+                targets: &["variable"],
+                source: TargetSource::CargoBuildTargetEnv,
+                ..HOST
+            },
+            Case {
+                variable: Some("variable"),
+                targets: &["variable"],
+                source: TargetSource::CargoBuildTargetEnv,
+                ..HOST
+            },
+            // An empty variable counts as not set.
+            Case {
+                outer: r#"build.target = "outer""#,
+                variable: Some(""),
+                targets: &["outer"],
+                ..HOST
+            },
+            // A string argument wins over the variable, and the last one over the others.
+            Case {
+                outer: r#"build.target = "outer""#,
+                args: &[r#"build.target = "first""#],
+                variable: Some("variable"),
+                targets: &["first"],
+                ..HOST
+            },
+            Case {
+                args: &[r#"build.target = "first""#, r#"build.target = "second""#],
+                variable: Some("variable"),
+                targets: &["second"],
+                ..HOST
+            },
+            // Arrays join from the farthest file to the last argument, each target once.
+            // The variable's words extend them.
+            Case {
+                outer: r#"build.target = ["a", "b"]"#,
+                inner: r#"build.target = ["b", "c"]"#,
+                args: &[r#"build.target = ["d"]"#, r#"build.target = ["e"]"#],
+                variable: Some("f a g"),
+                targets: &["a", "b", "c", "d", "e", "f", "g"],
+                ..HOST
+            },
+            // The variable extends an array that only an argument defines.
+            Case {
+                args: &[r#"build.target = ["arg"]"#],
+                variable: Some("variable"),
+                targets: &["arg", "variable"],
+                ..HOST
+            },
+            // Cargo reports a malformed argument when it runs.
+            Case {
+                outer: r#"build.target = "outer""#,
+                args: &["build.target ="],
+                targets: &["outer"],
+                ..HOST
+            },
+            // A custom target of a file is relative to the parent of the file's directory.
+            Case {
+                outer: r#"build.target = "specs/board.json""#,
+                targets: &["/outer/specs/board.json"],
+                ..HOST
+            },
+            Case {
+                args: &["extra/ci.toml"],
+                targets: &["/outer/inner/specs/ci.json"],
+                ..HOST
+            },
+            // Any other one stays relative to the working directory.
+            Case {
+                args: &[r#"build.target = "specs/board.json""#],
+                targets: &["specs/board.json"],
+                ..HOST
+            },
+            Case {
+                variable: Some("specs/board.json"),
+                targets: &["specs/board.json"],
+                source: TargetSource::CargoBuildTargetEnv,
+                ..HOST
+            },
+        ];
 
-        sim_assert_eq!(default_targets("", "", None, &[])?, vec![]);
-        sim_assert_eq!(default_targets(outer, "", None, &[])?, config("outer"));
-        sim_assert_eq!(default_targets(outer, inner, None, &[])?, config("inner"));
-        sim_assert_eq!(
-            default_targets(outer, inner, Some("env"), &[])?,
-            vec![("env".to_string(), TargetSource::CargoBuildTargetEnv)]
-        );
-        let first = r#"build.target = "first""#;
-        sim_assert_eq!(
-            default_targets(outer, inner, Some("env"), &[first, "extra/ci.toml"])?,
-            config("from-file")
-        );
-        Ok(())
-    }
+        for case in cases {
+            temp.child("outer/.cargo/config.toml")
+                .write_str(case.outer)?;
+            cwd.child(".cargo/config.toml").write_str(case.inner)?;
+            let args: Vec<String> = case.args.iter().map(ToString::to_string).collect();
+            let mut env = ResolvedEnv::default();
+            // Removing the variable keeps the one of the test process out.
+            match case.variable {
+                Some(variable) => env.set(
+                    "CARGO_BUILD_TARGET".to_string(),
+                    EnvValue::from_validated(variable.to_string()),
+                ),
+                None => env.remove("CARGO_BUILD_TARGET"),
+            }
 
-    #[test_util::test]
-    fn lists_from_several_places_are_joined() -> eyre::Result<()> {
-        let targets = default_targets(
-            r#"build.target = ["a", "b"]"#,
-            r#"build.target = ["b", "c"]"#,
-            Some("d"),
-            &[r#"build.target = ["e"]"#],
-        )?;
+            let targets = CargoConfig::load(&cwd).default_targets(&args, &cwd, &env);
 
-        let triples: Vec<_> = targets.iter().map(|(triple, _)| triple.as_str()).collect();
-        sim_assert_eq!(triples, ["a", "b", "c", "d", "e"]);
-        Ok(())
-    }
-
-    /// Cargo resolves a custom target from the directory that holds `.cargo`.
-    #[cfg(unix)]
-    #[test_util::test]
-    fn a_custom_target_is_relative_to_its_config_file() -> eyre::Result<()> {
-        let targets = default_targets(r#"build.target = "targets/board.json""#, "", None, &[])?;
-
-        sim_assert_eq!(
-            targets,
-            vec![(
-                "/outer/targets/board.json".to_string(),
-                TargetSource::CargoConfig
-            )]
-        );
+            let sources = format!(
+                "{} / {} / {args:?} / {:?}",
+                case.outer, case.inner, case.variable
+            );
+            let triples: Vec<String> = targets
+                .iter()
+                .map(|target| target.triple.as_str().replace(&root, "").replace('\\', "/"))
+                .collect();
+            sim_assert_eq!(triples, case.targets, "{sources}");
+            assert!(
+                targets.iter().all(|target| target.source == case.source),
+                "{sources}"
+            );
+        }
         Ok(())
     }
 }

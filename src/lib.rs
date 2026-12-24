@@ -494,7 +494,7 @@ fn prepare_cargo_command(
     let cli_target = raw_cli_target.or(expanded_cli_target);
     // Those of a wrapper alias configure the wrapper in the same way.
     let config_args = match generated_arg_placement {
-        GeneratedArgPlacement::CargoCommand => cli::config_args(&expanded_args),
+        GeneratedArgPlacement::CargoCommand => alias_expansion.config_args,
         GeneratedArgPlacement::AliasWrapper => Vec::new(),
     };
 

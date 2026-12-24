@@ -46,8 +46,8 @@
   Cargo, not `cargo-zigbuild` (#61).
 - A `targets` list that names the host builds for the host even if
   `CARGO_BUILD_TARGET` or `build.target` names another target (#61).
-- `--config` flags now also apply to the `cargo metadata` and `cargo tree` calls
-  before the builds (#61).
+- `--config` flags that configure the builds now also apply to the
+  `cargo metadata` and `cargo tree` calls before them (#61).
 - An alias that starts with a global flag, such as `quiet = "--quiet lint"`, is
   now resolved like any other. The settings and locking flags of the command it
   leads to used to be missed (#62).

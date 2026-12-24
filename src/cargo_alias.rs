@@ -25,6 +25,8 @@ pub(crate) struct AliasExpansion {
     /// The lockfile flags Cargo gets once every alias is expanded, also an alias
     /// left for Cargo to expand.
     pub(crate) locking_flags: Vec<String>,
+    /// The values of the `--config` flags that configure the builds of that same command line.
+    pub(crate) config_args: Vec<String>,
 }
 
 /// The command line at one step of alias expansion.
@@ -133,7 +135,7 @@ fn expand_aliases_with_env(
     // An empty alias (`x = ""` / `x = []`) cannot stand in for the command, so
     // its name stays.
     let alias = |name: &str| {
-        resolve_alias(name, config.alias.get(name), &env_var).filter(|body| !body.is_empty())
+        resolve_alias(name, config.alias(name), &env_var).filter(|body| !body.is_empty())
     };
 
     let command = cli::subcommand_token_index(&args).unwrap_or(args.len());
@@ -180,14 +182,14 @@ fn expand_aliases_with_env(
     }
 
     // Cargo runs this line, also when cargo-fc hands it a shadowed alias instead.
-    let locking_flags = line
-        .leading
+    let cargo_line = [line.leading.as_slice(), &line.command].concat();
+    let locking_flags = cargo_line
         .iter()
-        .chain(&line.command)
         .take_while(|arg| *arg != "--")
         .filter(|arg| cli::is_locking_flag(arg))
         .cloned()
         .collect();
+    let config_args = config_args(&cargo_line);
 
     // A shadowed built-in keeps its built-in meaning unless its alias resolves
     // to a command cargo-fc plans for, so `t = "nextest run"` still plans as
@@ -202,25 +204,58 @@ fn expand_aliases_with_env(
         args: [line.leading, line.command].concat(),
         alias_provided_double_dash: line.alias_provided_double_dash,
         locking_flags,
+        config_args,
     })
 }
 
-/// Combine an alias's config-file value with its `CARGO_ALIAS_<NAME>`
-/// override, which Cargo derives from the config key `alias.<name>`.
+/// The values of the `--config` flags that configure the builds of the command line Cargo runs.
 ///
-/// Like Cargo, the environment replaces a string alias but extends an array
-/// alias with its whitespace-separated tokens.
+/// Which of them count depends on the program that builds for the command.
+fn config_args(line: &[String]) -> Vec<String> {
+    let command = cli::subcommand_token_index(line).unwrap_or(line.len());
+    let (front, behind) = line.split_at(command);
+    let front = config_values(front);
+    let name = behind.first().map(String::as_str);
+    let behind = config_values(behind);
+    match name {
+        None => front,
+        // For a command of its own, Cargo drops the flags in front once there is one behind.
+        Some(name) if is_builtin(name) && behind.is_empty() => front,
+        Some(name) if is_builtin(name) => behind,
+        // The Cargo that `clippy` starts gets the flags behind it, but not those in front.
+        Some("clippy") => behind,
+        // A short form is an alias to Cargo, which keeps the flags in front of one.
+        Some(name) if is_shadowable_builtin(name) => [front, behind].concat(),
+        // Any other external command has a `--config` of its own and builds without Cargo's.
+        Some(_) => Vec::new(),
+    }
+}
+
+/// The values of the `--config` flags in `args`, which end at `--`.
+fn config_values(args: &[String]) -> Vec<String> {
+    let mut args = args.iter().take_while(|arg| *arg != "--");
+    let mut values = Vec::new();
+    while let Some(arg) = args.next() {
+        if arg == "--config" {
+            values.extend(args.next().cloned());
+        } else if let Some(value) = arg.strip_prefix("--config=") {
+            values.push(value.to_string());
+        }
+    }
+    values
+}
+
+/// Combine what the config files say of an alias with its `CARGO_ALIAS_<NAME>`
+/// variable, which Cargo derives from the config key `alias.<name>`.
 fn resolve_alias(
     name: &str,
-    file_value: Option<&StringList>,
+    files: impl Iterator<Item = StringList>,
     env_var: impl Fn(&str) -> Option<String>,
 ) -> Option<Vec<String>> {
     let key = format!("CARGO_ALIAS_{}", name.to_uppercase().replace('-', "_"));
-    let value = match (file_value.cloned(), env_var(&key).map(StringList::Str)) {
-        (Some(file_value), Some(env_value)) => file_value.overlaid(env_value),
-        (file_value, env_value) => env_value.or(file_value)?,
-    };
-    Some(value.into_tokens())
+    // cargo-fc reads no alias from a `--config` argument.
+    let alias = StringList::resolve(files, std::iter::empty(), env_var(&key))?;
+    Some(alias.value.into_tokens())
 }
 
 #[cfg(test)]
@@ -537,6 +572,95 @@ mod tests {
                 "{:?}",
                 case.typed
             );
+        }
+        Ok(())
+    }
+
+    /// The plan follows the `--config` flags that configure the builds, on the line Cargo runs.
+    #[test_util::test]
+    fn config_args_are_the_flags_the_builds_get() -> eyre::Result<()> {
+        struct Case {
+            typed: &'static str,
+            config_args: &'static [&'static str],
+        }
+
+        let tmp = TempDir::new()?;
+        write(
+            &tmp,
+            indoc! {r#"
+                [alias]
+                ci = "--config ci.toml check"
+                nightly-ci = "--config nightly.toml ci"
+                t = "nextest run"
+            "#},
+        )?;
+
+        for case in [
+            // In front of a command of Cargo's own, in both spellings, or with no command.
+            Case {
+                typed: "--config a.toml --config=b.toml check",
+                config_args: &["a.toml", "b.toml"],
+            },
+            Case {
+                typed: "--config a.toml",
+                config_args: &["a.toml"],
+            },
+            // Behind one, also one cargo-fc has no policy for.
+            Case {
+                typed: "bench --config a.toml --config=b.toml",
+                config_args: &["a.toml", "b.toml"],
+            },
+            // Cargo drops those in front once there is one behind.
+            Case {
+                typed: "--config a.toml rustc --config b.toml",
+                config_args: &["b.toml"],
+            },
+            // Behind `--`, the flag is the program's.
+            Case {
+                typed: "--config a.toml run -- --config program.toml",
+                config_args: &["a.toml"],
+            },
+            // A short form is an alias to Cargo, which keeps those in front of one.
+            Case {
+                typed: "--config a.toml b --config b.toml",
+                config_args: &["a.toml", "b.toml"],
+            },
+            // `clippy` passes on those behind it, up to `--`, and keeps Cargo's own from the
+            // builds.
+            Case {
+                typed: "--config a.toml clippy",
+                config_args: &[],
+            },
+            Case {
+                typed: "--config a.toml clippy --config b.toml -- --config clippy.toml",
+                config_args: &["b.toml"],
+            },
+            // Any other external command has a `--config` of its own.
+            Case {
+                typed: "--config a.toml deny --config deny.toml",
+                config_args: &[],
+            },
+            // So has the external command a shadowed short form stands for.
+            Case {
+                typed: "--config a.toml t --config nextest.toml",
+                config_args: &[],
+            },
+            // An alias cargo-fc expands leaves the last alias's flags in front of the command.
+            Case {
+                typed: "--config a.toml nightly-ci",
+                config_args: &["a.toml", "ci.toml"],
+            },
+            Case {
+                typed: "--config a.toml nightly-ci --config b.toml",
+                config_args: &["b.toml"],
+            },
+        ] {
+            let typed = case.typed.split(' ').map(String::from).collect();
+
+            let expansion =
+                expand_aliases_with_env(typed, &CargoConfig::load(tmp.path()), |_| None)?;
+
+            assert_eq!(expansion.config_args, case.config_args, "{}", case.typed);
         }
         Ok(())
     }
