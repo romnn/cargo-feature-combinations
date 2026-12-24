@@ -49,6 +49,7 @@ jobs:
         run: >-
           cargo test
           --package "${{ matrix.package.name }}"
+          --no-default-features
           --features "${{ matrix.package.features }}"
           --all-targets
 

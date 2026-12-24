@@ -66,6 +66,7 @@ jobs:
         run: >-
           cargo build
           --package "${{ matrix.package.name }}"
+          --no-default-features
           --features "${{ matrix.package.features }}"
           --all-targets
 ```
@@ -100,6 +101,7 @@ steps:
   - run: >-
       cargo check
       --package "${{ matrix.package.name }}"
+      --no-default-features
       --features "${{ matrix.package.features }}"
       --target "${{ matrix.package.target }}"
 ```

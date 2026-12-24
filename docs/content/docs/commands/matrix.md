@@ -42,7 +42,7 @@ The matrix is a JSON array with one object per combination. Each object carries 
 
 {{< terminal "matrix" >}}
 
-Without `--pretty` the array is printed on a single line (what CI consumes). Pass `--features "${features}"` from a row straight into a downstream `cargo` command. (The `metadata` field is covered [below](#custom-metadata).)
+Without `--pretty` the array is printed on a single line (what CI consumes). Pass `--no-default-features --features "${features}"` from a row straight into a downstream `cargo` command. Without the first flag, Cargo adds the default features to every row. (The `metadata` field is covered [below](#custom-metadata).)
 
 ## Custom metadata
 
