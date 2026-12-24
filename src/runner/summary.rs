@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::sync::LazyLock;
 use std::time::Duration;
-use termcolor::{ColorChoice, StandardStream, WriteColor};
+use termcolor::WriteColor;
 
 use super::{CYAN, DIMMED, ExitCode, GREEN, RED, YELLOW};
 
@@ -92,6 +92,21 @@ pub(crate) fn warning_counts(output: &str) -> impl Iterator<Item = usize> + '_ {
         .map(|m| m.as_str().parse::<usize>().unwrap_or(0))
 }
 
+/// Counts the compiler warnings `output` shows, in the full and the short format.
+///
+/// A location sets them apart from Cargo's own warnings and those of a program.
+pub(crate) fn shown_warnings(output: &str) -> usize {
+    static WARNING_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+        #[allow(
+            clippy::expect_used,
+            reason = "hard-coded regex pattern is expected to be valid"
+        )]
+        Regex::new(r"(?m)^(?:warning(?:\[[^\]\n]+\])?: .*\n +--> |\S.*:\d+:\d+: warning(?:\[[^\]\n]+\])?: )")
+            .expect("valid warning regex")
+    });
+    WARNING_REGEX.find_iter(output).count()
+}
+
 /// Extract per-crate error counts from cargo output.
 ///
 /// The iterator yields the number of errors for each compiled crate that
@@ -112,7 +127,7 @@ pub(crate) fn error_counts(output: &str) -> impl Iterator<Item = usize> + '_ {
 }
 
 pub(crate) fn print_feature_combination_error(err: &FeatureCombinationError) {
-    let mut stderr = StandardStream::stderr(ColorChoice::Auto);
+    let mut stderr = crate::terminal::stderr();
 
     let _ = stderr.set_color(&RED);
     let _ = write!(&mut stderr, "error");
@@ -386,9 +401,31 @@ pub(super) fn append_pruned_summaries(
 
 #[cfg(test)]
 mod test {
-    use super::{Summary, SummaryTarget, error_counts, print_summary, warning_counts};
+    use super::{
+        Summary, SummaryTarget, error_counts, print_summary, shown_warnings, warning_counts,
+    };
     use crate::target::TargetTriple;
     use similar_asserts::assert_eq as sim_assert_eq;
+
+    #[test_util::test]
+    fn shown_warnings_are_those_of_the_compiler() {
+        let output = indoc::indoc! {"
+            warning: unused variable: `x`
+             --> src/lib.rs:1:14
+              |
+            1 | fn f() { let x = 1; }
+              |              ^ help: if this is intentional, prefix it: `_x`
+
+            warning: this lint has a code[E0001]
+             --> src/main.rs:2:1
+            src/lib.rs:3:4: warning: function `unused` is never used
+            warning: a program or Cargo itself warns without a location
+            error[E0308]: mismatched types
+             --> src/lib.rs:4:5
+        "};
+
+        sim_assert_eq!(shown_warnings(output), 3);
+    }
 
     fn summary_with_failure(exit_code: Option<i32>, pedantic_success: bool) -> Summary {
         Summary {

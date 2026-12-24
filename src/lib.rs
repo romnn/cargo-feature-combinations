@@ -15,6 +15,8 @@ mod cargo_command;
 mod cargo_config;
 /// Evaluate Cargo-style `cfg(...)` expressions against a concrete target.
 pub mod cfg_eval;
+/// What a child process prints, up to the moment it exits.
+mod child_output;
 /// CLI argument parsing, options, and help text.
 mod cli;
 /// Configuration types and resolution logic for feature combination generation.
@@ -43,6 +45,8 @@ pub mod target;
 mod target_install;
 /// IO utilities.
 mod tee;
+/// The output streams, colored when Cargo would color its own.
+mod terminal;
 /// `+toolchain` overrides applied to every Cargo invocation.
 mod toolchain;
 /// Workspace-level configuration and package discovery.
@@ -87,7 +91,7 @@ macro_rules! print_labeled {
     ($label:literal, $color:expr, $($arg:tt)*) => {{
         use std::io::Write as _;
         use termcolor::WriteColor as _;
-        let mut stderr = termcolor::StandardStream::stderr(termcolor::ColorChoice::Auto);
+        let mut stderr = $crate::terminal::stderr();
         let _ = stderr.set_color(&$color);
         let _ = write!(&mut stderr, $label);
         let _ = stderr.reset();
@@ -590,6 +594,7 @@ fn run_cargo_command(
         context,
         evaluator,
     )?;
+    plan_set.ensure_not_empty()?;
     driver::finalize_plan_drivers(&mut plan_set)?;
     maybe_install_missing_targets(&plan_set, dispatch.toolchain_name)?;
     let mode = runner::resolve_execution_mode(

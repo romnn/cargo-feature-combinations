@@ -15,6 +15,11 @@
   `full = ["native-tls", "rustls"]`, is now an error, because no combination
   could contain it. Add it to `exclude_features`, and to `include_feature_sets`
   to keep checking it (#45).
+- **Breaking:** a run without any feature combination now fails and says why,
+  for example when every package is excluded. It used to pass, which looked like
+  a check that succeeded (#70).
+- Output that goes to a file or a pipe is no longer colored, unless
+  `CARGO_TERM_COLOR=always` is set, and `CARGO_TERM_COLOR=never` now works (#76).
 
 ### Fixed
 
@@ -70,6 +75,10 @@
 - `--locked`, `--offline` and `--frozen` in a cargo alias, such as
   `ck = "check --offline"`, now also apply to the `cargo metadata` call before
   the builds (#54).
+- Warnings now count when Cargo runs with `-q`, so `--pedantic` fails on them
+  (#71).
+- A row now ends when its Cargo process exits. A process that a test or program
+  left running used to keep `cargo fc` waiting (#72).
 - The GitHub Actions jobs in the guide now pass `--no-default-features`. Without
   it, Cargo built every row of `cargo fc matrix` with the default features on, so
   copies of these jobs need the flag as well (#67).

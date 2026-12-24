@@ -465,7 +465,7 @@ mod test {
             GeneratedArgPlacement::AliasWrapper,
         );
         let args = invocation_args.with_generated_args(vec![
-            crate::diagnostics_only::MESSAGE_FORMAT,
+            crate::diagnostics_only::message_format(true),
             "--package",
             "micromux-cli",
             "--no-default-features",
@@ -480,7 +480,7 @@ mod test {
                 "clippy-wrapper",
                 "--",
                 "lint",
-                crate::diagnostics_only::MESSAGE_FORMAT,
+                crate::diagnostics_only::message_format(true),
                 "--package",
                 "micromux-cli",
                 "--no-default-features",

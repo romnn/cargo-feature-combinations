@@ -1,6 +1,7 @@
 //! One Cargo child invocation: environment, spawning, and output capture.
 
 use crate::cargo_command::{cargo_command, package_id_spec};
+use crate::child_output::{self, CapturedChild, ChildOutput};
 use crate::cli::{CargoSubcommand, cargo_subcommand, cargo_subcommand_token};
 use crate::config::{ResolvedEnv, ResolvedFlags};
 use crate::invocation_args::PreparedInvocationArgs;
@@ -15,7 +16,7 @@ use std::path::Path;
 use std::process;
 use termcolor::{StandardStream, WriteColor};
 
-use super::summary::{Summary, error_counts, warning_counts};
+use super::summary::{Summary, error_counts, shown_warnings, warning_counts};
 use super::{CYAN, DIMMED, Invocation, Progress, RunContext};
 
 /// Force colored output on a subprocess.
@@ -93,27 +94,19 @@ fn warn_missing_driver(driver: Option<&str>) {
 }
 
 fn spawn_cargo_command(
-    mut cmd: process::Command,
+    cmd: process::Command,
     driver: Option<&str>,
     capture_stdout: bool,
-) -> eyre::Result<process::Child> {
-    if capture_stdout {
-        cmd.stdout(process::Stdio::piped());
-    }
-    cmd.stderr(process::Stdio::piped());
-
-    match cmd.spawn() {
-        Ok(child) => Ok(child),
-        Err(err) => {
-            if err.kind() == io::ErrorKind::NotFound {
-                warn_missing_driver(driver);
-            }
-            Err(eyre::eyre!(
-                "failed to invoke build driver `{}`: {err}",
-                driver_label(driver),
-            ))
+) -> eyre::Result<CapturedChild> {
+    child_output::spawn(cmd, capture_stdout).map_err(|err| {
+        if err.kind() == io::ErrorKind::NotFound {
+            warn_missing_driver(driver);
         }
-    }
+        eyre::eyre!(
+            "failed to invoke build driver `{}`: {err}",
+            driver_label(driver),
+        )
+    })
 }
 
 /// Result of processing cargo output for a single feature combination.
@@ -132,28 +125,28 @@ pub(crate) struct ProcessResult {
 /// In summary-only mode the output is buffered only; otherwise it is streamed
 /// to stderr while also being captured for later analysis.
 fn capture_stderr(
-    child: &mut process::Child,
+    child_stderr: ChildOutput,
     summary_only: bool,
     stderr: &mut StandardStream,
 ) -> io::Result<ProcessResult> {
     let output_buffer = Vec::<u8>::new();
     let mut output_cursor = io::Cursor::new(output_buffer);
 
-    if let Some(proc_stderr) = child.stderr.take() {
-        let mut proc_reader = io::BufReader::new(proc_stderr);
-        if summary_only {
-            io::copy(&mut proc_reader, &mut output_cursor)?;
-        } else {
-            let mut tee_reader = crate::tee::Reader::new(proc_reader, stderr, true);
-            io::copy(&mut tee_reader, &mut output_cursor)?;
-        }
+    let mut proc_reader = io::BufReader::new(child_stderr);
+    if summary_only {
+        io::copy(&mut proc_reader, &mut output_cursor)?;
     } else {
-        print_warning!("failed to redirect child stderr");
+        let mut tee_reader = crate::tee::Reader::new(proc_reader, stderr, true);
+        io::copy(&mut tee_reader, &mut output_cursor)?;
     }
 
     let stripped = strip_ansi_escapes::strip(output_cursor.get_ref());
     let stripped = String::from_utf8_lossy(&stripped);
-    let num_warnings = warning_counts(&stripped).sum::<usize>();
+    // Cargo leaves out its counts when it is quiet, but still shows the warnings.
+    let num_warnings = match warning_counts(&stripped).sum() {
+        0 => shown_warnings(&stripped),
+        counted => counted,
+    };
     let num_errors = error_counts(&stripped).sum::<usize>();
 
     Ok(ProcessResult {
@@ -248,16 +241,16 @@ fn is_json_compiler_warning(line: &[u8]) -> bool {
 /// Both pipes drain concurrently, and the relay finishes before this returns,
 /// so the child's stdout precedes the summary cargo-fc prints there later.
 fn capture_output(
-    child: &mut process::Child,
+    child_stderr: ChildOutput,
+    child_stdout: Option<ChildOutput>,
     summary_only: bool,
     stderr: &mut StandardStream,
 ) -> io::Result<ProcessResult> {
-    let proc_stdout = child.stdout.take();
     std::thread::scope(|scope| {
-        let relay = proc_stdout.map(|proc_stdout| {
-            scope.spawn(move || relay_json_stdout(proc_stdout, &mut io::stdout().lock()))
+        let relay = child_stdout.map(|child_stdout| {
+            scope.spawn(move || relay_json_stdout(child_stdout, &mut io::stdout().lock()))
         });
-        let mut result = capture_stderr(child, summary_only, stderr)?;
+        let mut result = capture_stderr(child_stderr, summary_only, stderr)?;
         if let Some(relay) = relay {
             let json_warnings = relay
                 .join()
@@ -445,7 +438,9 @@ pub(super) fn run_single_combination(
             .has_manifest_path_arg_for_generated_args(),
     );
     if diagnostics_only {
-        generated_args.push(crate::diagnostics_only::MESSAGE_FORMAT);
+        generated_args.push(crate::diagnostics_only::message_format(
+            stderr.supports_color(),
+        ));
     }
     for triple in inv.inject_targets {
         generated_args.push("--target");
@@ -467,23 +462,21 @@ pub(super) fn run_single_combination(
     cmd.args(&args);
     // A forwarded JSON `--message-format` puts compiler warnings on stdout.
     let json_stdout = !diagnostics_only && relays_json_stdout(&args, ctx.invocation_args);
-    let mut child = spawn_cargo_command(cmd, inv.driver, diagnostics_only || json_stdout)?;
-
-    // Wait for the child even when capturing failed, so it never outlives the
-    // row.
-    let captured = if diagnostics_only {
-        crate::diagnostics_only::process_output(
-            &mut child,
-            inv.flags.summary_only,
-            dedupe,
-            seen_diagnostics,
-            stderr,
-        )
-    } else {
-        capture_output(&mut child, inv.flags.summary_only, stderr)
-    };
-
-    let exit_status = child.wait()?;
+    let child = spawn_cargo_command(cmd, inv.driver, diagnostics_only || json_stdout)?;
+    let (exit_status, captured) = child.read(|child_stderr, child_stdout| {
+        if diagnostics_only {
+            crate::diagnostics_only::process_output(
+                child_stderr,
+                child_stdout,
+                inv.flags.summary_only,
+                dedupe,
+                seen_diagnostics,
+                stderr,
+            )
+        } else {
+            capture_output(child_stderr, child_stdout, inv.flags.summary_only, stderr)
+        }
+    })?;
     let mut result = captured?;
 
     // Print per-combination dedup note after diagnostics

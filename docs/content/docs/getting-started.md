@@ -72,7 +72,7 @@ Each summary row is one combination: `PASS`, `WARN` or `FAIL`, the package, its 
 counts, and the features it enabled. Both rows with `experimental` fail, so that feature is broken
 whatever it is combined with. `features = []` is the build with no features at all, since
 `cargo fc` passes `--no-default-features` to every invocation and then enables the row's features.
-The command exits with a non-zero status when any combination fails.
+The command exits with a non-zero status when any combination fails, or when there is none to run.
 
 ## 3. Run other commands
 

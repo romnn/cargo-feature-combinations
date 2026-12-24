@@ -11,6 +11,7 @@ use crate::print_warning;
 use crate::target::{EffectiveTarget, TargetSource, TargetTriple};
 use crate::toolchain::ToolchainOverride;
 use color_eyre::eyre;
+use itertools::Itertools as _;
 use std::collections::BTreeMap;
 
 /// Inputs that affect cargo-fc flag resolution while building execution plans.
@@ -102,6 +103,28 @@ pub struct ExecutionPlanSet<'a> {
 }
 
 impl ExecutionPlanSet<'_> {
+    /// Fails when there is nothing to run.
+    ///
+    /// Such a run would pass without compiling anything, which looks like a check that succeeded.
+    pub(crate) fn ensure_not_empty(&self) -> eyre::Result<()> {
+        let package_plans = || self.plans.iter().flat_map(|plan| &plan.package_plans);
+        if package_plans().any(|package_plan| !package_plan.combinations.is_empty()) {
+            return Ok(());
+        }
+        let packages = package_plans()
+            .map(|package_plan| format!("`{}`", package_plan.package.name))
+            .unique()
+            .join(", ");
+        if packages.is_empty() {
+            eyre::bail!(
+                "nothing to run: every package is excluded or skipped; check --exclude, exclude_packages, only_packages_with_lib_target and the configured targets"
+            );
+        }
+        eyre::bail!(
+            "nothing to run: no feature combination is left for {packages}; check no_empty_feature_set and the settings that exclude features"
+        );
+    }
+
     /// The `--target <triple>` flags cargo-fc must inject for one invocation of
     /// this set, as [`inject_target_args`] decides.
     pub(crate) fn inject_target_args<'t>(

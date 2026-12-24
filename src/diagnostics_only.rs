@@ -1,18 +1,23 @@
 //! Diagnostics-only output mode.
 //!
 //! When `--diagnostics-only` (or `--dedupe`) is active, cargo is invoked with
-//! `--message-format=json-diagnostic-rendered-ansi` so that its stdout carries
+//! `--message-format=json`, or its colored variant, so that its stdout carries
 //! one JSON object per line. This module parses those lines, filters for
 //! compiler diagnostics, and prints only their rendered text — suppressing all
 //! compilation-progress noise.
 
 use std::collections::HashSet;
-use std::io::{self, BufRead, Write};
-use std::process;
+use std::io::{self, BufRead, Read, Write};
 use termcolor::StandardStream;
 
-/// Cargo argument to request JSON diagnostics with embedded ANSI color codes.
-pub(crate) const MESSAGE_FORMAT: &str = "--message-format=json-diagnostic-rendered-ansi";
+/// Cargo argument to request JSON diagnostics, whose text is shown as it comes.
+pub(crate) fn message_format(color: bool) -> &'static str {
+    if color {
+        "--message-format=json-diagnostic-rendered-ansi"
+    } else {
+        "--message-format=json"
+    }
+}
 
 /// A cargo JSON message emitted with `--message-format=json`.
 ///
@@ -324,7 +329,8 @@ fn is_status_line(line: &str) -> bool {
 ///
 /// [`ProcessResult::deferred_shown`]: crate::runner::ProcessResult::deferred_shown
 pub(crate) fn process_output(
-    child: &mut process::Child,
+    child_stderr: impl Read + Send,
+    child_stdout: Option<impl Read>,
     summary_only: bool,
     dedupe: bool,
     shown: &mut HashSet<String>,
@@ -332,8 +338,6 @@ pub(crate) fn process_output(
 ) -> io::Result<crate::runner::ProcessResult> {
     let mut dedupe = dedupe.then(|| Dedupe::new(shown, summary_only));
     let mut output_buf = Vec::<u8>::new();
-    let proc_stderr = child.stderr.take();
-    let proc_stdout = child.stdout.take();
 
     let mut counts = DiagnosticCounts {
         warnings: 0,
@@ -345,18 +349,16 @@ pub(crate) fn process_output(
         // Drain stderr in background to prevent deadlock.
         let stderr_handle = scope.spawn(move || -> io::Result<Vec<u8>> {
             let mut stderr_buf = Vec::new();
-            if let Some(stderr) = proc_stderr {
-                io::copy(
-                    &mut io::BufReader::new(stderr),
-                    &mut io::Cursor::new(&mut stderr_buf),
-                )?;
-            }
+            io::copy(
+                &mut io::BufReader::new(child_stderr),
+                &mut io::Cursor::new(&mut stderr_buf),
+            )?;
             Ok(stderr_buf)
         });
 
         // Process stdout JSON lines on the main thread.
-        if let Some(proc_stdout) = proc_stdout {
-            let reader = io::BufReader::new(proc_stdout);
+        if let Some(child_stdout) = child_stdout {
+            let reader = io::BufReader::new(child_stdout);
             if summary_only {
                 // Buffer everything for potential --fail-fast dump.
                 counts = process_lines(reader, &mut output_buf, dedupe.as_mut());
