@@ -24,6 +24,7 @@ const HELP_TEXT: &str = indoc! {r#"
 
         -h, --help              Print help information
         -V, --version           Print version information
+        -C <dir>                Change to this directory first, before the command
         --manifest-path <path>  Path to Cargo.toml to inspect
         -p, --package <name>    Include only this workspace package (repeatable)
         --exclude-package <name>

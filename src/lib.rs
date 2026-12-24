@@ -228,6 +228,23 @@ fn print_help_or_version(bin_name: &str, options: &Options, cargo_args: &[String
     }
 }
 
+/// Changes to the directory `-C` names, and makes the manifest path absolute.
+///
+/// Cargo looks for the workspace and its config, and resolves relative paths, from there, and all
+/// children inherit it.
+fn enter_directory(options: &mut Options) -> eyre::Result<()> {
+    if let Some(directory) = &options.directory {
+        std::env::set_current_dir(directory)
+            .wrap_err_with(|| format!("failed to change to directory {}", directory.display()))?;
+    }
+    if let Some(manifest_path) = &mut options.manifest_path {
+        *manifest_path = manifest_path
+            .canonicalize()
+            .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))?;
+    }
+    Ok(())
+}
+
 fn load_metadata(options: &Options) -> eyre::Result<cargo_metadata::Metadata> {
     let mut cmd = cargo_metadata::MetadataCommand::new();
     if let Some(ref manifest_path) = options.manifest_path {
@@ -258,12 +275,7 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         return Ok(());
     }
 
-    // Cargo looks for the workspace and its config, and resolves relative paths, from the
-    // directory `-C` names, and so do all children.
-    if let Some(directory) = &options.directory {
-        std::env::set_current_dir(directory)
-            .wrap_err_with(|| format!("failed to change to directory {}", directory.display()))?;
-    }
+    enter_directory(&mut options)?;
 
     // Cargo discovers alias config from its working directory, which cargo-fc
     // children inherit, not from the workspace root.

@@ -1,8 +1,8 @@
 //! CLI argument parsing and cargo-fc options.
 
-use color_eyre::eyre::{self, WrapErr};
+use color_eyre::eyre;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::config::env::{validate_name, validate_value};
 use crate::config::{EnvValue, FlagConfig, FlagSource};
@@ -147,8 +147,8 @@ fn parse_bool(value: &str) -> Option<bool> {
 ///
 /// # Errors
 ///
-/// Returns an error if the manifest path passed via `--manifest-path` does
-/// not exist or can not be canonicalized.
+/// Returns an error if a flag has a missing or invalid value, or if flags
+/// contradict each other.
 pub fn parse_arguments(bin_name: &str) -> eyre::Result<(Options, Vec<String>)> {
     let args: Vec<String> = std::env::args_os()
         // Skip executable name
@@ -209,7 +209,6 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
     let mut index = 0usize;
     let mut state = SubcommandState::Pending;
     let mut matrix_tail = MatrixTail::default();
-    let mut raw_manifest_path: Option<PathBuf> = None;
 
     while let Some(arg) = args.get(index) {
         if arg == "--" {
@@ -238,7 +237,6 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
                 arg,
                 subcommand,
                 &mut options,
-                &mut raw_manifest_path,
                 &mut matrix_tail,
             )?;
             continue;
@@ -251,9 +249,7 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
             continue;
         }
 
-        if let Some(consumed) =
-            consume_value_option(args, index, &mut options, &mut raw_manifest_path)?
-        {
+        if let Some(consumed) = consume_value_option(args, index, &mut options)? {
             index += consumed;
             continue;
         }
@@ -300,13 +296,6 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
         forwarded.push(target);
     }
 
-    if let Some(manifest_path) = raw_manifest_path {
-        options.manifest_path = Some(resolve_manifest_path(
-            &manifest_path,
-            options.directory.as_deref(),
-        )?);
-    }
-
     // Flags typed on the command line are one more config layer, held to the
     // same contradiction rules before they are overlaid onto the narrowest one.
     options.flags.normalize(FlagSource::CommandLine)?;
@@ -318,18 +307,17 @@ fn consume_value_option(
     args: &[String],
     index: usize,
     options: &mut Options,
-    raw_manifest_path: &mut Option<PathBuf>,
 ) -> eyre::Result<Option<usize>> {
     let Some(arg) = args.get(index).map(String::as_str) else {
         return Ok(None);
     };
 
     if let Some(value) = inline_value(arg, "--manifest-path") {
-        *raw_manifest_path = Some(PathBuf::from(value));
+        options.manifest_path = Some(PathBuf::from(value));
         return Ok(Some(1));
     }
     if arg == "--manifest-path" {
-        *raw_manifest_path = Some(PathBuf::from(next_value(args, index, arg)?));
+        options.manifest_path = Some(PathBuf::from(next_value(args, index, arg)?));
         return Ok(Some(2));
     }
 
@@ -526,7 +514,6 @@ fn consume_own_subcommand_arg(
     arg: &str,
     subcommand: OwnSubcommand,
     options: &mut Options,
-    raw_manifest_path: &mut Option<PathBuf>,
     matrix_tail: &mut MatrixTail,
 ) -> eyre::Result<usize> {
     // Checked before the positional below, which would otherwise read
@@ -538,8 +525,7 @@ fn consume_own_subcommand_arg(
     }
 
     if subcommand == OwnSubcommand::Matrix
-        && let Some(consumed) =
-            consume_matrix_arg(args, index, arg, options, raw_manifest_path, matrix_tail)?
+        && let Some(consumed) = consume_matrix_arg(args, index, arg, options, matrix_tail)?
     {
         return Ok(consumed);
     }
@@ -563,7 +549,6 @@ fn consume_matrix_arg(
     index: usize,
     arg: &str,
     options: &mut Options,
-    raw_manifest_path: &mut Option<PathBuf>,
     matrix_tail: &mut MatrixTail,
 ) -> eyre::Result<Option<usize>> {
     if is_locking_flag(arg) {
@@ -573,7 +558,7 @@ fn consume_matrix_arg(
         return Ok(Some(1));
     }
 
-    if let Some(consumed) = consume_value_option(args, index, options, raw_manifest_path)? {
+    if let Some(consumed) = consume_value_option(args, index, options)? {
         return Ok(Some(consumed));
     }
 
@@ -709,15 +694,6 @@ fn set_bool_flag(flags: &mut FlagConfig, flag: &str, value: Option<&str>) -> eyr
         _ => return Ok(false),
     }
     Ok(true)
-}
-
-/// The absolute form of `--manifest-path`, which is relative to the directory `-C` names.
-fn resolve_manifest_path(manifest_path: &Path, directory: Option<&Path>) -> eyre::Result<PathBuf> {
-    directory
-        .unwrap_or(Path::new(""))
-        .join(manifest_path)
-        .canonicalize()
-        .wrap_err_with(|| format!("manifest {} does not exist", manifest_path.display()))
 }
 
 fn consume_leading_cargo_arg(

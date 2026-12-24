@@ -168,6 +168,7 @@ fn expand_aliases_with_env(
     let mut rest = args.split_off(first);
     let mut chain: Vec<String> = Vec::new();
     let mut alias_provided_double_dash = false;
+    let mut toolchain = None;
     // The state before the chain first expanded a shadowable name, restored
     // when the chain ends at a command cargo-fc has no policy for.
     let mut before_shadowing = None;
@@ -185,7 +186,7 @@ fn expand_aliases_with_env(
         }
         if is_shadowable_builtin(&token) && before_shadowing.is_none() {
             before_shadowing = Some((
-                args.len(),
+                args.clone(),
                 rest.clone(),
                 chain.len(),
                 alias_provided_double_dash,
@@ -194,8 +195,14 @@ fn expand_aliases_with_env(
         alias_provided_double_dash |= expanded.iter().any(|arg| arg == "--");
         rest.splice(..1, expanded);
         chain.push(token);
+        // Cargo applies the global flags of the last alias only, while a
+        // `+toolchain` is for cargo-fc, wherever it comes from.
+        args.truncate(first);
         if let Some(command) = crate::cli::subcommand_token_index(&rest) {
-            args.extend(rest.drain(..command));
+            let (toolchains, flags): (Vec<_>, Vec<_>) =
+                rest.drain(..command).partition(|arg| arg.starts_with('+'));
+            toolchain = toolchains.into_iter().next().or(toolchain);
+            args.extend(flags);
         }
     }
 
@@ -217,13 +224,14 @@ fn expand_aliases_with_env(
     if let Some((saved_args, saved_rest, saved_chain, saved_double_dash)) = before_shadowing
         && !ends_at_known_command
     {
-        args.truncate(saved_args);
+        args = saved_args;
         rest = saved_rest;
         chain.truncate(saved_chain);
         alias_provided_double_dash = saved_double_dash;
     }
 
     args.extend(rest);
+    args.splice(..0, toolchain);
     Ok(AliasExpansion {
         args,
         expanded: !chain.is_empty(),
@@ -532,8 +540,9 @@ mod tests {
         Ok(())
     }
 
-    /// Global flags and a `+toolchain` in front of an alias's command are kept,
-    /// and do not hide that the command is another alias.
+    /// Global flags in front of an alias's command do not hide that the command
+    /// is another alias.
+    /// As in Cargo, those of the last alias apply, beside the user's own.
     #[test_util::test]
     fn chain_goes_on_behind_global_flags() -> eyre::Result<()> {
         let tmp = TempDir::new()?;
@@ -542,7 +551,7 @@ mod tests {
             indoc! {r#"
                 [alias]
                 outer = "--quiet inner"
-                inner = "--config net.retry=2 clippy --offline"
+                inner = "--quiet --config net.retry=2 clippy --offline"
                 c = "--quiet inner"
                 t = "--quiet nextest run"
                 nightly = "+nightly outer"
@@ -554,6 +563,11 @@ mod tests {
         assert_eq!(expand("outer"), clippy);
         assert_eq!(expand("c"), clippy);
         assert_eq!(expand("nightly"), [&["+nightly"][..], &clippy].concat());
+        let typed = vec!["-v".to_string(), "outer".to_string()];
+        assert_eq!(
+            expand_aliases(typed, tmp.path()),
+            [&["-v"][..], &clippy].concat()
+        );
         // The built-in meaning comes back without the flags of the alias.
         assert_eq!(expand("t"), ["t"]);
         Ok(())

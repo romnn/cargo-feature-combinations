@@ -173,6 +173,15 @@ fn directory_flag_moves_the_whole_run() -> eyre::Result<()> {
         [alias]
         tool = "check --lib"
     "#})?;
+    // The directory it starts in is a package as well, with the same name.
+    let outside = fixture.temp.child("outside");
+    outside.child("Cargo.toml").write_str(indoc! {r#"
+        [package]
+        name = "a"
+        version = "0.2.0"
+        edition = "2021"
+    "#})?;
+    outside.child("src/lib.rs").write_str("")?;
     let ws = fixture.path("ws")?;
     let outside = fixture.path("outside")?;
 
@@ -320,6 +329,13 @@ fn locking_flags_from_an_alias_reach_cargo_metadata() -> eyre::Result<()> {
     for (alias, args) in [
         (r#"ck = "check --locked""#, &["ck"][..]),
         (r#"ck = "check --locked""#, &["matrix", "ck"][..]),
+        (
+            indoc! {r#"
+                ck = "--quiet locked"
+                locked = "check --locked"
+            "#},
+            &["matrix", "ck"][..],
+        ),
         // Cargo expands this one itself, because it shadows a built-in command.
         (r#"t = "nextest run --locked""#, &["matrix", "t"][..]),
     ] {

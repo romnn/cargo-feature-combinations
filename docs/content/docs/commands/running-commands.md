@@ -29,7 +29,7 @@ current row. The empty row (`[]`) therefore enables no features. A row containin
 reproduces an ordinary Cargo default-feature invocation; do not exclude `default` when the matrix
 must cover that configuration.
 
-Everything else is forwarded verbatim, so this works as expected:
+`cargo fc` acts on a few others itself, such as `-C <dir>` and [its own flags]({{< ref "cli-reference.md" >}}). Everything else is forwarded verbatim, so this works as expected:
 
 ```sh
 cargo fc check -p my-crate --all-targets
