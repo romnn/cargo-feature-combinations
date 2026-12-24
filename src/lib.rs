@@ -310,7 +310,7 @@ fn load_metadata(
 /// Returns an error if argument parsing fails or `cargo metadata` can not be
 /// executed successfully.
 pub fn run(bin_name: &str) -> eyre::Result<()> {
-    color_eyre::install()?;
+    terminal::install_error_reports()?;
 
     let (mut options, cargo_args) = parse_arguments(bin_name)?;
     if print_help_or_version(bin_name, &options, &cargo_args) {

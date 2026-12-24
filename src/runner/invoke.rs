@@ -142,10 +142,13 @@ fn capture_stderr(
 
     let stripped = strip_ansi_escapes::strip(output_cursor.get_ref());
     let stripped = String::from_utf8_lossy(&stripped);
-    // Cargo leaves out its counts when it is quiet, but still shows the warnings.
-    let num_warnings = match warning_counts(&stripped).sum() {
-        0 => shown_warnings(&stripped),
-        counted => counted,
+    let counted = warning_counts(&stripped).sum::<usize>();
+    // A quiet Cargo shows the warnings, but leaves out its counts and its closing line.
+    let is_quiet = !stripped.contains("    Finished ");
+    let num_warnings = if is_quiet && counted == 0 {
+        shown_warnings(&stripped)
+    } else {
+        counted
     };
     let num_errors = error_counts(&stripped).sum::<usize>();
 

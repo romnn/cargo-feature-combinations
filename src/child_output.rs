@@ -117,3 +117,46 @@ impl Read for ChildOutput {
         Ok(read)
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::spawn;
+    use color_eyre::eyre;
+    use std::io::Read as _;
+    use std::process::Command;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// The output ends when the child exits, although something still holds its pipe open.
+    #[test_util::test]
+    fn output_ends_with_the_child_and_not_with_its_pipe() -> eyre::Result<()> {
+        let mut command = Command::new("rustc");
+        command.arg("--version");
+        let child = spawn(command, true)?;
+        // Stands in for a process that the child leaves behind.
+        let held = child
+            .writers
+            .iter()
+            .map(std::io::PipeWriter::try_clone)
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let read = child.read(|_, stdout| {
+                let mut output = String::new();
+                stdout.map(|mut stdout| stdout.read_to_string(&mut output));
+                output
+            });
+            sender.send(read)
+        });
+        let (status, output) = receiver.recv_timeout(Duration::from_secs(60))??;
+
+        assert!(!held.is_empty());
+        assert!(status.success());
+        assert!(
+            output.starts_with("rustc ") && output.ends_with('\n'),
+            "{output:?}"
+        );
+        Ok(())
+    }
+}

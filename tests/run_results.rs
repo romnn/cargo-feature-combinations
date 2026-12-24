@@ -1,11 +1,10 @@
-//! What a run reports, and when it ends.
+//! What a run reports.
 
 use assert_fs::TempDir;
 use assert_fs::prelude::*;
 use color_eyre::eyre;
-use indoc::{formatdoc, indoc};
-use std::fs::File;
-use std::process::{Command, Stdio};
+use indoc::formatdoc;
+use std::process::Command;
 
 mod common;
 use common::single_crate;
@@ -17,6 +16,9 @@ fn cargo_fc(package: &TempDir, args: &[&str]) -> Command {
         .args(args)
         .env_remove("CARGO_TERM_COLOR")
         .env_remove("CARGO_TERM_QUIET")
+        // A terminal that shows color, so that only a pipe can be the reason for none.
+        .env("TERM", "xterm-256color")
+        .env_remove("NO_COLOR")
         .env_remove("RUSTFLAGS")
         .current_dir(package.path());
     command
@@ -68,11 +70,7 @@ fn a_run_without_any_combination_fails() -> eyre::Result<()> {
 /// Cargo leaves out its own count when it is quiet, but still shows the warning.
 #[test_util::test]
 fn a_shown_warning_counts_also_when_cargo_is_quiet() -> eyre::Result<()> {
-    for args in [
-        &["check"][..],
-        &["check", "-q"],
-        &["check", "-q", "--message-format", "short"],
-    ] {
+    for args in [&["check"][..], &["check", "-q"]] {
         let package = package("app", "")?;
         package.child("src/lib.rs").write_str("fn unused() {}\n")?;
 
@@ -88,45 +86,18 @@ fn a_shown_warning_counts_also_when_cargo_is_quiet() -> eyre::Result<()> {
     Ok(())
 }
 
-/// The program leaves a process behind that holds on to its output until the test lets it go.
+/// An error report has no escape codes in a pipe either.
 #[test_util::test]
-fn a_row_ends_when_its_cargo_process_exits() -> eyre::Result<()> {
+fn an_error_report_is_colored_only_on_request() -> eyre::Result<()> {
     let package = package("app", "")?;
-    package.child("src/main.rs").write_str(indoc! {r#"
-        use std::path::Path;
-        use std::process::Command;
-        use std::time::Duration;
 
-        fn main() {
-            if std::env::args().len() > 1 {
-                for _ in 0..600 {
-                    if Path::new("release").exists() {
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                std::fs::write("gave-up", "").unwrap();
-                return;
-            }
-            let program = std::env::current_exe().unwrap();
-            Command::new(program).arg("stay").spawn().unwrap();
-            eprintln!("the program is done");
-        }
-    "#})?;
-    let stderr = package.child("stderr.txt");
+    for (color, expected) in [("auto", false), ("always", true)] {
+        let output = cargo_fc(&package, &["check", "-p", "missing"])
+            .env("CARGO_TERM_COLOR", color)
+            .output()?;
 
-    // The process left behind also inherits stdout, so that must not be a pipe of this test.
-    let status = cargo_fc(&package, &["run"])
-        .stdout(Stdio::null())
-        .stderr(File::create(stderr.path())?)
-        .status()?;
-    let waited = package.child("gave-up").path().exists();
-    package.child("release").write_str("")?;
-
-    assert!(status.success());
-    assert!(!waited, "cargo-fc waited for the process left behind");
-    let stderr = std::fs::read_to_string(stderr.path())?;
-    assert!(stderr.contains("the program is done"), "{stderr}");
+        assert_eq!(output.stderr.contains(&b'\x1b'), expected, "{color}");
+    }
     Ok(())
 }
 

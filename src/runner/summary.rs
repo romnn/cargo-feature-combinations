@@ -92,17 +92,16 @@ pub(crate) fn warning_counts(output: &str) -> impl Iterator<Item = usize> + '_ {
         .map(|m| m.as_str().parse::<usize>().unwrap_or(0))
 }
 
-/// Counts the compiler warnings `output` shows, in the full and the short format.
+/// Counts the compiler warnings `output` shows.
 ///
-/// A location sets them apart from Cargo's own warnings and those of a program.
+/// A location sets them apart from other lines that start with `warning:`.
 pub(crate) fn shown_warnings(output: &str) -> usize {
     static WARNING_REGEX: LazyLock<Regex> = LazyLock::new(|| {
         #[allow(
             clippy::expect_used,
             reason = "hard-coded regex pattern is expected to be valid"
         )]
-        Regex::new(r"(?m)^(?:warning(?:\[[^\]\n]+\])?: .*\n +--> |\S.*:\d+:\d+: warning(?:\[[^\]\n]+\])?: )")
-            .expect("valid warning regex")
+        Regex::new(r"(?m)^warning(?:\[[^\]\n]+\])?: .*\n +--> ").expect("valid warning regex")
     });
     WARNING_REGEX.find_iter(output).count()
 }
@@ -418,13 +417,13 @@ mod test {
 
             warning: this lint has a code[E0001]
              --> src/main.rs:2:1
-            src/lib.rs:3:4: warning: function `unused` is never used
             warning: a program or Cargo itself warns without a location
+            config.c:14:2: warning: another compiler warns in its own format
             error[E0308]: mismatched types
              --> src/lib.rs:4:5
         "};
 
-        sim_assert_eq!(shown_warnings(output), 3);
+        sim_assert_eq!(shown_warnings(output), 2);
     }
 
     fn summary_with_failure(exit_code: Option<i32>, pedantic_success: bool) -> Summary {
