@@ -445,12 +445,10 @@ fn prepare_cargo_command(
     // body supplied that separator: `lint = "run --package wrapper -- lint"`.
     // A normal run alias plus user args (`serve = "run --package app"`,
     // invoked as `cargo fc serve -- arg`) still needs Cargo-side matrix args.
-    let generated_arg_placement = if alias_expansion.expanded
-        && matches!(
-            cargo_subcommand(expanded_args.as_slice()),
-            cli::CargoSubcommand::Run
-        )
-        && alias_expansion.alias_provided_double_dash
+    let generated_arg_placement = if matches!(
+        cargo_subcommand(expanded_args.as_slice()),
+        cli::CargoSubcommand::Run
+    ) && alias_expansion.alias_provided_double_dash
     {
         GeneratedArgPlacement::AliasWrapper
     } else {

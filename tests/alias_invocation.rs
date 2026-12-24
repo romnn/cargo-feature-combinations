@@ -164,6 +164,25 @@ fn relative_alias_path_resolves_from_invocation_directory() -> eyre::Result<()> 
     Ok(())
 }
 
+/// Cargo drops a global flag in front of an alias, so an alias that names a wrapper alias behind
+/// one runs as the wrapper does, with the generated args behind its `--`.
+#[test_util::test]
+fn alias_behind_a_global_flag_runs_as_the_alias_it_names() -> eyre::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.write_alias_config(indoc! {r#"
+        [alias]
+        tool = "run --manifest-path ../tool/Cargo.toml --"
+        quiet-tool = "--quiet tool"
+    "#})?;
+    let ws = fixture.path("ws")?;
+
+    let direct = fixture.run(&ws, &[], &["tool"])?;
+    let behind_flag = fixture.run(&ws, &[], &["quiet-tool"])?;
+
+    sim_assert_eq!(behind_flag, direct);
+    Ok(())
+}
+
 /// `-C <dir>` moves the whole run, as it does for Cargo: the workspace, its aliases, and a relative
 /// manifest path are looked up from there.
 #[test_util::test]
