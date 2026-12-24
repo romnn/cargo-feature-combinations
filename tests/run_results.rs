@@ -70,9 +70,16 @@ fn a_run_without_any_combination_fails() -> eyre::Result<()> {
 /// Cargo leaves out its own count when it is quiet, but still shows the warning.
 #[test_util::test]
 fn a_shown_warning_counts_also_when_cargo_is_quiet() -> eyre::Result<()> {
-    for args in [&["check"][..], &["check", "-q"]] {
+    for args in [
+        &["check"][..],
+        &["check", "-q"],
+        &["check", "-q", "--message-format", "short"],
+    ] {
         let package = package("app", "")?;
-        package.child("src/lib.rs").write_str("fn unused() {}\n")?;
+        // The compiler quotes the text of the line that Cargo prints unless it is quiet.
+        package
+            .child("src/lib.rs")
+            .write_str(r#"pub fn f() { let unused = "    Finished "; }"#)?;
 
         let output = cargo_fc(&package, &[&["--pedantic"], args].concat()).output()?;
 

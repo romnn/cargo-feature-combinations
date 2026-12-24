@@ -144,7 +144,9 @@ fn capture_stderr(
     let stripped = String::from_utf8_lossy(&stripped);
     let counted = warning_counts(&stripped).sum::<usize>();
     // A quiet Cargo shows the warnings, but leaves out its counts and its closing line.
-    let is_quiet = !stripped.contains("    Finished ");
+    let is_quiet = !stripped
+        .lines()
+        .any(|line| line.starts_with("    Finished "));
     let num_warnings = if is_quiet && counted == 0 {
         shown_warnings(&stripped)
     } else {
