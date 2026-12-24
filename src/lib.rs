@@ -345,7 +345,13 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         cargo_targets: cargo_config.default_targets(&prepared.config_args, &cwd, &alias_env),
     };
     let host = target::detect_host(&env);
-    let mut evaluator = RustcCfgEvaluator::new(host.clone());
+    // Taken off the forwarded args, because a `+toolchain` reaching the child is a
+    // hard error there: `$CARGO` names a toolchain-pinned binary, and only
+    // rustup's proxy ever understands the token.
+    let mut cargo_args: Vec<&str> = prepared.args.iter().map(String::as_str).collect();
+    let toolchain_name = cli::rustup_toolchain(&cargo_args);
+    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
+    let mut evaluator = RustcCfgEvaluator::new(host.clone(), toolchain.clone());
     let base_exclude = validated_base_exclude_packages(&metadata, &ws_config, ws_key)?;
 
     let target_plans = plan::targets::build_target_plans(
@@ -360,13 +366,6 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         &env,
         &mut evaluator,
     )?;
-
-    // Taken off the forwarded args, because a `+toolchain` reaching the child is a
-    // hard error there: `$CARGO` names a toolchain-pinned binary, and only
-    // rustup's proxy ever understands the token.
-    let mut cargo_args: Vec<&str> = prepared.args.iter().map(String::as_str).collect();
-    let toolchain_name = cli::rustup_toolchain(&cargo_args);
-    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
 
     // The matrix is planned from the same inputs as the run it previews.
     let matrix = matches!(options.command, Some(Command::FeatureMatrix { .. }));

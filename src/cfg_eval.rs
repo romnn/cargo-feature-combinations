@@ -1,4 +1,6 @@
+use crate::config::ResolvedEnv;
 use crate::target::TargetTriple;
+use crate::toolchain::ToolchainOverride;
 use cfg_expr::{Expression, Predicate};
 use color_eyre::eyre::{self, WrapErr};
 use std::collections::{HashMap, HashSet};
@@ -70,15 +72,19 @@ pub struct RustcCfgEvaluator {
     /// host detection failed: evaluating `cfg(cross)` then errors, while
     /// host-independent expressions are unaffected.
     host: Option<TargetTriple>,
+    /// The `+toolchain` override of the builds, whose `rustc` may know other targets.
+    toolchain: Option<ToolchainOverride>,
 }
 
 impl RustcCfgEvaluator {
-    /// Create an evaluator for a run whose host resolved to `host`.
+    /// Create an evaluator for a run whose host resolved to `host` and whose
+    /// builds use `toolchain`.
     #[must_use]
-    pub fn new(host: Option<TargetTriple>) -> Self {
+    pub fn new(host: Option<TargetTriple>, toolchain: Option<ToolchainOverride>) -> Self {
         Self {
             cache: HashMap::new(),
             host,
+            toolchain,
         }
     }
 
@@ -88,6 +94,9 @@ impl RustcCfgEvaluator {
         if !self.cache.contains_key(key) {
             let mut rustc = Command::new("rustc");
             rustc.args(["--print", "cfg", "--target", key]);
+            if let Some(toolchain) = &self.toolchain {
+                toolchain.apply_to(&mut rustc, &ResolvedEnv::default());
+            }
             // Custom targets are a nightly feature, which Cargo turns on in the same way.
             if crate::cargo_config::is_target_file(key) {
                 rustc.arg("-Zunstable-options");
@@ -246,7 +255,7 @@ mod test {
 
     #[test_util::test]
     fn matches_simple_true_for_target_arch() -> eyre::Result<()> {
-        let mut eval = RustcCfgEvaluator::new(None);
+        let mut eval = RustcCfgEvaluator::new(None, None);
         let host = host_triple()?;
 
         // Host must match its own arch.
@@ -272,7 +281,7 @@ mod test {
 
     #[test_util::test]
     fn rejects_feature_predicate() -> eyre::Result<()> {
-        let mut eval = RustcCfgEvaluator::new(None);
+        let mut eval = RustcCfgEvaluator::new(None, None);
 
         let err = match eval.matches(r#"cfg(feature = "foo")"#, &linux_x86()) {
             Ok(v) => eyre::bail!("expected cfg(feature=...) to be rejected, got {v}"),
@@ -287,7 +296,7 @@ mod test {
     fn cross_flag_tracks_host_vs_target() -> eyre::Result<()> {
         let host = linux_x86();
         let cross = linux_aarch64();
-        let mut eval = RustcCfgEvaluator::new(Some(host.clone()));
+        let mut eval = RustcCfgEvaluator::new(Some(host.clone()), None);
 
         assert!(!eval.matches("cfg(cross)", &host)?);
         assert!(eval.matches("cfg(not(cross))", &host)?);
@@ -308,7 +317,7 @@ mod test {
 
     #[test_util::test]
     fn cross_errors_when_host_is_unknown() -> eyre::Result<()> {
-        let mut eval = RustcCfgEvaluator::new(None);
+        let mut eval = RustcCfgEvaluator::new(None, None);
 
         let err = match eval.matches("cfg(cross)", &linux_x86()) {
             Ok(v) => eyre::bail!("expected cfg(cross) without a host to fail, got {v}"),
@@ -320,7 +329,7 @@ mod test {
 
     #[test_util::test]
     fn rejects_unknown_bare_flag() -> eyre::Result<()> {
-        let mut eval = RustcCfgEvaluator::new(None);
+        let mut eval = RustcCfgEvaluator::new(None, None);
 
         // spellcheck:ignore-next-line -- a deliberate misspelling of `cross` is under test
         let err = match eval.matches("cfg(corss)", &linux_x86()) {
@@ -340,7 +349,7 @@ mod test {
     /// not trip the unknown-flag rejection.
     #[test_util::test]
     fn typed_bare_identifiers_still_evaluate() -> eyre::Result<()> {
-        let mut eval = RustcCfgEvaluator::new(None);
+        let mut eval = RustcCfgEvaluator::new(None, None);
 
         assert!(eval.matches("cfg(unix)", &linux_aarch64())?);
         assert!(!eval.matches("cfg(windows)", &linux_aarch64())?);

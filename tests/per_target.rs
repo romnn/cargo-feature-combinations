@@ -566,7 +566,7 @@ fn unavailable_target_with_override_fails_clearly() -> eyre::Result<()> {
         .collect();
     let base_exclude = meta.base_workspace_exclude_packages()?;
     let env = HostEnv("host-triple");
-    let mut eval = cargo_feature_combinations::cfg_eval::RustcCfgEvaluator::new(None);
+    let mut eval = cargo_feature_combinations::cfg_eval::RustcCfgEvaluator::new(None, None);
 
     let target_plans = build_target_plans(
         &selected,

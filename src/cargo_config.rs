@@ -85,8 +85,6 @@ impl StringList {
         let args = args.reduce(Self::merged);
         let from_arg = args.is_some();
         let toml = files.chain(args).reduce(Self::merged);
-        // An empty variable adds nothing to an array, and Cargo rejects one in place of a string.
-        let variable = variable.filter(|variable| !variable.trim().is_empty());
         let (value, from_variable) = match (toml, variable) {
             // The variable's words extend an array, wherever that comes from.
             (Some(StringList::List(mut list)), Some(variable)) => {
@@ -322,9 +320,10 @@ mod tests {
                 source: TargetSource::CargoBuildTargetEnv,
                 ..HOST
             },
-            // An empty variable counts as not set.
+            // An empty variable adds nothing to an array.
+            // Cargo rejects one in place of a string.
             Case {
-                outer: r#"build.target = "outer""#,
+                outer: r#"build.target = ["outer"]"#,
                 variable: Some(""),
                 targets: &["outer"],
                 ..HOST

@@ -69,7 +69,7 @@ When a configured list names the host, `cargo fc` runs that target the way a bar
 
 The flag would change nothing about *what* is built — Cargo already defaults to the host — but it changes *where* and *how*. Output moves from `target/debug` into `target/<triple>/`, so an ordinary `cargo build` in the same workspace can reuse none of it, and Cargo stops applying `build.rustflags` to build scripts and proc macros, fingerprinting those units differently from every other build in that directory. Listing your host among `targets` would otherwise cost a second full copy of the host build.
 
-An `--aggregate-targets` invocation that groups the host with cross targets keeps every `--target`, the host's included — dropping one there would narrow what Cargo builds.
+An `--aggregate-targets` invocation that groups the host with cross targets keeps every `--target`, the host's included — dropping one there would narrow what Cargo builds. The host also keeps its `--target` if Cargo itself is configured for another target, which it would build otherwise.
 
 To build the host row under `target/<triple>/` like every other configured target — for uniform artifact paths in CI, or to keep `build.rustflags` off build scripts and proc macros — turn the omission off:
 

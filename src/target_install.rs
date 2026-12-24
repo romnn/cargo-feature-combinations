@@ -1,5 +1,6 @@
 //! Optional Rust target installation via rustup.
 
+use crate::cargo_config::is_target_file;
 use crate::plan::execution::ExecutionPlanSet;
 use crate::print_note;
 use crate::print_warning;
@@ -138,7 +139,8 @@ fn install_contexts(
     let mut contexts: Vec<InstallContext> = Vec::new();
 
     for plan in &plan_set.plans {
-        if &plan.target == host {
+        // rustup has no component for a custom target.
+        if &plan.target == host || is_target_file(plan.target.as_str()) {
             continue;
         }
         for package_plan in &plan.package_plans {
@@ -384,10 +386,14 @@ mod test {
     }
 
     #[test_util::test]
-    fn install_contexts_skip_host_and_group_by_package_working_dir() -> eyre::Result<()> {
+    fn install_contexts_skip_uninstallable_targets_and_group_by_package_working_dir()
+    -> eyre::Result<()> {
         let package_a = package("a", "/workspace/a/Cargo.toml")?;
         let package_b = package("b", "/workspace/b/Cargo.toml")?;
-        let plan_set = plan_set(&["host", "wasm"], &[&package_a, &package_b]);
+        let plan_set = plan_set(
+            &["host", "wasm", "specs/board.json"],
+            &[&package_a, &package_b],
+        );
 
         let contexts = install_contexts(&plan_set, &TargetTriple("host".to_string()))?;
 

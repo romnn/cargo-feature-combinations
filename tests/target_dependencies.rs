@@ -135,15 +135,40 @@ fn plan_follows_the_target_from_cargo_config() -> eyre::Result<()> {
 
 /// A row stands for one target, also where Cargo builds several at once.
 #[test_util::test]
-fn implications_follow_the_first_target_of_a_list_without_a_sweep() -> eyre::Result<()> {
+fn plan_follows_the_first_target_of_a_list_without_a_sweep() -> eyre::Result<()> {
     let package = package("cfg(windows)", r#"exclude_features = ["ring"]"#)?;
     package
         .child(".cargo/config.toml")
         .write_str(&format!(r#"build.target = ["{LINUX}", "{WINDOWS}"]"#))?;
 
     sim_assert_eq!(
-        features(&package, &["matrix", "--no-targets"])?,
-        vec!["", "foo", "foo,tls", "tls"]
+        rows(&package, &["matrix", "--no-targets"])?,
+        ["", "foo", "foo,tls", "tls"].map(|set| (LINUX.to_string(), set.to_string()))
+    );
+    Ok(())
+}
+
+/// `--config` can change how dependencies resolve, so the Cargo calls that plan get it too.
+#[test_util::test]
+fn config_flags_reach_the_cargo_calls_that_plan() -> eyre::Result<()> {
+    let package = package("cfg(windows)", "")?;
+    let manifest = package.child("Cargo.toml");
+    let contents = std::fs::read_to_string(manifest.path())?;
+    manifest.write_str(&contents.replace(r#"path = "foo""#, r#"version = "0.1""#))?;
+
+    // Offline, only the patch provides `foo`.
+    let patch = r#"patch.crates-io.foo.path = "foo""#;
+    let args = [
+        "--config",
+        patch,
+        "matrix",
+        "--target",
+        WINDOWS,
+        "--offline",
+    ];
+    sim_assert_eq!(
+        features(&package, &args)?,
+        vec!["", "foo", "foo,ring", "ring", "ring,tls", "tls"]
     );
     Ok(())
 }

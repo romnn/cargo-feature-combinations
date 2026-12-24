@@ -222,8 +222,8 @@ fn config_args(line: &[String]) -> Vec<String> {
         // For a command of its own, Cargo drops the flags in front once there is one behind.
         Some(name) if is_builtin(name) && behind.is_empty() => front,
         Some(name) if is_builtin(name) => behind,
-        // The Cargo that `clippy` starts gets the flags behind it, but not those in front.
-        Some("clippy") => behind,
+        // These start a Cargo that gets the flags behind them, but not those in front.
+        Some("clippy" | "nextest") => behind,
         // A short form is an alias to Cargo, which keeps the flags in front of one.
         Some(name) if is_shadowable_builtin(name) => [front, behind].concat(),
         // Any other external command has a `--config` of its own and builds without Cargo's.
@@ -640,10 +640,10 @@ mod tests {
                 typed: "--config a.toml deny --config deny.toml",
                 config_args: &[],
             },
-            // So has the external command a shadowed short form stands for.
+            // `nextest` does the same as `clippy`, here behind a shadowed short form.
             Case {
-                typed: "--config a.toml t --config nextest.toml",
-                config_args: &[],
+                typed: "--config a.toml t --config b.toml",
+                config_args: &["b.toml"],
             },
             // An alias cargo-fc expands leaves the last alias's flags in front of the command.
             Case {

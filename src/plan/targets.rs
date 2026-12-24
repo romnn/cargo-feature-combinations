@@ -100,6 +100,15 @@ fn normalize_targets(raw: &[String]) -> eyre::Result<Vec<TargetTriple>> {
     Ok(out)
 }
 
+/// Resolves `host-tuple`, which Cargo accepts for the host, and keeps any other target.
+fn resolve_host_tuple(triple: &str, env: &impl TargetEnvironment) -> eyre::Result<TargetTriple> {
+    if triple == "host-tuple" {
+        env.host_target()
+    } else {
+        Ok(TargetTriple(triple.to_string()))
+    }
+}
+
 /// Resolve the targets Cargo builds for without a `--target` flag: those of its
 /// configuration, then the host.
 fn resolve_fallback(
@@ -109,9 +118,7 @@ fn resolve_fallback(
     if cache.is_empty() {
         *cache = env.cargo_targets();
         for target in cache.iter_mut() {
-            if target.triple.as_str() == "host-tuple" {
-                target.triple = env.host_target()?;
-            }
+            target.triple = resolve_host_tuple(target.triple.as_str(), env)?;
         }
     }
     if cache.is_empty() {
@@ -252,9 +259,8 @@ fn configured_targets_display(targets: &[TargetTriple]) -> String {
 ///
 /// `None` when the package's own config does not shape its target list, or
 /// when the constraint admits the triple. For a `targets = []` opt-out the
-/// constraint is the empty list, and the triple is admitted only when it
-/// equals the package's single default target (`CARGO_BUILD_TARGET`, then
-/// host).
+/// constraint is the empty list, and the triple is admitted only when Cargo
+/// builds for it by default.
 ///
 /// # Errors
 ///
@@ -287,8 +293,8 @@ fn excluding_package_constraint(
 /// statement rather than a sweep default, so it keeps filtering membership: a
 /// package whose own config shaped its target list is skipped, with a warning
 /// and a `--no-targets` hint, when the requested triple is not in the resolved
-/// list — for a `targets = []` opt-out, when it is not the package's single
-/// default target (`CARGO_BUILD_TARGET`, then host).
+/// list — for a `targets = []` opt-out, when Cargo does not build for it by
+/// default.
 ///
 /// `force` — the CLI `--no-targets` flag — lifts that filter: `--no-targets`
 /// means "ignore configured target lists", so combined with an explicit
@@ -305,7 +311,8 @@ fn cli_package_targets<'a>(
     env: &impl TargetEnvironment,
     fallback_cache: &mut Vec<EffectiveTarget>,
 ) -> eyre::Result<Vec<PackageTargets<'a>>> {
-    let triple = cli.trim();
+    let triple = resolve_host_tuple(cli.trim(), env)?;
+    let triple = triple.as_str();
     if triple.is_empty() {
         eyre::bail!("empty `--target` value");
     }
@@ -1322,29 +1329,34 @@ mod test {
 
         // With `CARGO_BUILD_TARGET` set, the opt-out package's single default
         // target is that triple, so the matching explicit `--target` keeps it.
-        let env = TestEnv {
-            cargo_targets: vec![("build-target", TargetSource::CargoBuildTargetEnv)],
-            host: "host-triple".to_string(),
-        };
-        let mut eval = StubEval::default();
-        let plans = build_target_plans(
-            &selected_packages,
-            &ws,
-            &HashSet::new(),
-            TargetPlanRequest {
-                expansion: TargetExpansion::Explicit {
-                    triple: "build-target",
-                    force: false,
+        for (target, planned) in [
+            ("build-target", "build-target"),
+            ("host-tuple", "host-triple"),
+        ] {
+            let env = TestEnv {
+                cargo_targets: vec![(target, TargetSource::CargoBuildTargetEnv)],
+                host: "host-triple".to_string(),
+            };
+            let mut eval = StubEval::default();
+            let plans = build_target_plans(
+                &selected_packages,
+                &ws,
+                &HashSet::new(),
+                TargetPlanRequest {
+                    expansion: TargetExpansion::Explicit {
+                        triple: target,
+                        force: false,
+                    },
+                    ..Default::default()
                 },
-                ..Default::default()
-            },
-            &env,
-            &mut eval,
-        )?;
-        assert_eq!(
-            triples(&plans.plans.iter().collect::<Vec<_>>()),
-            vec!["build-target".to_string()]
-        );
+                &env,
+                &mut eval,
+            )?;
+            assert_eq!(
+                triples(&plans.plans.iter().collect::<Vec<_>>()),
+                vec![planned.to_string()]
+            );
+        }
         Ok(())
     }
 
