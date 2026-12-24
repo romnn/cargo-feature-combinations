@@ -82,30 +82,24 @@ pub(crate) fn subcommand_token_index(args: &[impl AsRef<str>]) -> Option<usize> 
     None
 }
 
+/// Whether `arg` is a global flag without a value that a command can follow.
+///
+/// Flags such as `--help` and `--list` are none: Cargo prints something and
+/// never gets to the word behind them.
 pub(super) fn is_cargo_no_value_flag(arg: &str) -> bool {
     matches!(
         arg,
-        "-q" | "--quiet"
-            | "--frozen"
-            | "--locked"
-            | "--offline"
-            | "-h"
-            | "--help"
-            | "-V"
-            | "--version"
-            | "--list"
-            | "--verbose"
+        "-q" | "--quiet" | "--frozen" | "--locked" | "--offline" | "--verbose"
     ) || arg.starts_with("-v")
 }
 
 pub(super) fn cargo_flag_takes_value(arg: &str) -> bool {
-    matches!(arg, "--color" | "--config" | "--explain" | "-C" | "-Z")
+    matches!(arg, "--color" | "--config" | "-C" | "-Z")
 }
 
 pub(super) fn cargo_flag_has_inline_value(arg: &str) -> bool {
     arg.starts_with("--color=")
         || arg.starts_with("--config=")
-        || arg.starts_with("--explain=")
         || (arg.starts_with("-C") && arg.len() > 2)
         || (arg.starts_with("-Z") && arg.len() > 2)
 }
@@ -327,11 +321,17 @@ mod test {
     }
 
     #[test_util::test]
-    fn cargo_subcommand_handles_help_and_version_flags_before_subcommand() {
-        sim_assert_eq!(
-            cargo_subcommand(&["--verbose", "--help", "clippy"]),
-            CargoSubcommand::Lint
-        );
+    fn cargo_subcommand_is_absent_behind_a_flag_that_only_prints() {
+        for flag in ["--help", "-h", "--version", "-V", "--list", "--explain"] {
+            sim_assert_eq!(
+                cargo_subcommand(&["--verbose", flag, "clippy"]),
+                CargoSubcommand::Other
+            );
+        }
+    }
+
+    #[test_util::test]
+    fn cargo_subcommand_skips_flags_a_command_can_follow() {
         sim_assert_eq!(
             cargo_subcommand(&["-vv", "--frozen", "test"]),
             CargoSubcommand::Test

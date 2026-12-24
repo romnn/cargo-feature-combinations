@@ -568,6 +568,7 @@ mod tests {
                 step = "--locked runner"
                 runner = "nextest run"
                 left = "--locked t"
+                manual = "--help outer"
                 short = "--locked b"
             "#},
         )?;
@@ -589,6 +590,12 @@ mod tests {
             Case {
                 typed: &["check-ci"],
                 args: &["--config", "+ci.toml", "check"],
+                locking_flags: &[],
+            },
+            // Cargo prints its help and never gets to `outer`.
+            Case {
+                typed: &["manual"],
+                args: &["--help", "outer"],
                 locking_flags: &[],
             },
             // The user's own flags stay, behind the toolchain.
