@@ -285,7 +285,7 @@ fn summary_only_fail_fast_dumps_cargo_warning_without_chatter() -> eyre::Result<
 fn summary_only_dedupe_explains_a_later_denied_row() -> eyre::Result<()> {
     // Only the `[x]` row fails, after the `[]` row passed with the same lint.
     let fixture = Fixture::with_driver(Driver {
-        denied: Some("*--features=a/x*"),
+        denied: Some("*--features=x*"),
         ..Driver::default()
     })?;
 

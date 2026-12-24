@@ -26,6 +26,8 @@ const HELP_TEXT: &str = indoc! {r#"
         -V, --version           Print version information
         -C <dir>                Change to this directory first, before the command
         --manifest-path <path>  Path to Cargo.toml to inspect
+        --workspace             Include every workspace member, also when the
+                                manifest path names one package
         -p, --package <name>    Include only this workspace package (repeatable)
         --exclude-package <name>
         --exclude <name>        Exclude a workspace package from feature

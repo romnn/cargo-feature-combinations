@@ -69,6 +69,8 @@ pub struct Options {
     pub directory: Option<PathBuf>,
     /// Optional path to the Cargo manifest that should be inspected.
     pub manifest_path: Option<PathBuf>,
+    /// Whether `--workspace` selects every member, also beside a manifest path.
+    pub workspace: bool,
     /// Explicit list of package names to include.
     pub packages: HashSet<String>,
     /// List of package names to exclude.
@@ -303,7 +305,34 @@ fn parse_normalized_args(args: &[String]) -> eyre::Result<(Options, Vec<String>)
     Ok((options, forwarded))
 }
 
-fn consume_value_option(
+/// Takes the package selection out of the command line an alias expands to.
+///
+/// Every row selects its one package itself, so a selection left in the
+/// arguments would make the row build something else than it reports.
+pub(crate) fn take_package_selection(
+    args: &[String],
+    options: &mut Options,
+) -> eyre::Result<Vec<String>> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut index = 0usize;
+    while let Some(arg) = args.get(index) {
+        if arg == "--" {
+            rest.extend(args.iter().skip(index).cloned());
+            break;
+        }
+        if let Some(consumed) = consume_package_selection(args, index, options)? {
+            index += consumed;
+        } else {
+            rest.push(arg.clone());
+            index += 1;
+        }
+    }
+    Ok(rest)
+}
+
+/// Consume a flag that selects the packages of the run, returning how many
+/// arguments it took.
+fn consume_package_selection(
     args: &[String],
     index: usize,
     options: &mut Options,
@@ -313,11 +342,11 @@ fn consume_value_option(
     };
 
     if let Some(value) = inline_value(arg, "--manifest-path") {
-        options.manifest_path = Some(PathBuf::from(value));
+        set_manifest_path(options, value.to_string())?;
         return Ok(Some(1));
     }
     if arg == "--manifest-path" {
-        options.manifest_path = Some(PathBuf::from(next_value(args, index, arg)?));
+        set_manifest_path(options, next_value(args, index, arg)?)?;
         return Ok(Some(2));
     }
 
@@ -348,6 +377,40 @@ fn consume_value_option(
             &next_value(args, index, arg)?,
         );
         return Ok(Some(2));
+    }
+
+    // `--all` is Cargo's older name for the same flag.
+    let (flag, value) = split_inline_value(arg);
+    if matches!(flag, "--workspace" | "--all") {
+        if value.is_some() {
+            eyre::bail!("{flag} does not accept a value");
+        }
+        options.workspace = true;
+        return Ok(Some(1));
+    }
+
+    Ok(None)
+}
+
+fn set_manifest_path(options: &mut Options, path: String) -> eyre::Result<()> {
+    if options.manifest_path.is_some() {
+        eyre::bail!("--manifest-path cannot be used multiple times");
+    }
+    options.manifest_path = Some(PathBuf::from(path));
+    Ok(())
+}
+
+fn consume_value_option(
+    args: &[String],
+    index: usize,
+    options: &mut Options,
+) -> eyre::Result<Option<usize>> {
+    let Some(arg) = args.get(index).map(String::as_str) else {
+        return Ok(None);
+    };
+
+    if let Some(consumed) = consume_package_selection(args, index, options)? {
+        return Ok(Some(consumed));
     }
 
     if let Some(value) = inline_value(arg, "--driver") {
@@ -469,7 +532,6 @@ fn consume_flag_or_command(
     }
 
     match flag {
-        "--workspace" => {}
         // `--pretty` only shapes matrix output. Forwarding it from the leading
         // Cargo flag position would make `cargo fc --pretty matrix` treat
         // `matrix` as a Cargo subcommand and run it once per combination.
@@ -571,15 +633,11 @@ fn consume_matrix_arg(
         return Ok(Some(1));
     }
 
-    // Cargo-fc iterates the workspace itself, so `--workspace` is a no-op it
-    // accepts for symmetry with `--exclude`.
-    if matches!(flag, "--pretty" | "--workspace") {
+    if flag == "--pretty" {
         if value.is_some() {
             eyre::bail!("{flag} does not accept a value");
         }
-        if flag == "--pretty"
-            && let Some(Command::FeatureMatrix { ref mut pretty }) = options.command
-        {
+        if let Some(Command::FeatureMatrix { ref mut pretty }) = options.command {
             *pretty = true;
         }
         return Ok(Some(1));
