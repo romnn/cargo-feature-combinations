@@ -160,9 +160,9 @@ pub fn is_cross(host: &TargetTriple, target: &TargetTriple) -> bool {
 /// affect cargo-fc target planning, e.g. `cargo fc run -- --target value`.
 /// # Errors
 ///
-/// Returns an error when more than one explicit target is present. Cargo
-/// accepts repeated targets for some commands, but cargo-fc currently plans
-/// one explicit target; silently choosing one would make summaries misleading.
+/// Returns an error when two different targets are present.
+/// Cargo accepts that for some commands, but cargo-fc currently plans one
+/// explicit target; silently choosing one would make summaries misleading.
 pub fn parse_cli_target(cargo_args: &[String]) -> eyre::Result<Option<String>> {
     let mut target = None;
     let mut it = cargo_args.iter();
@@ -188,7 +188,8 @@ pub fn parse_cli_target(cargo_args: &[String]) -> eyre::Result<Option<String>> {
     Ok(target)
 }
 
-fn set_cli_target(target: &mut Option<String>, value: String) -> eyre::Result<()> {
+/// Records an explicit `--target`, which may be repeated but not contradicted.
+pub(crate) fn set_cli_target(target: &mut Option<String>, value: String) -> eyre::Result<()> {
     if let Some(existing) = target.as_ref().filter(|existing| **existing != value) {
         eyre::bail!(
             "cargo-fc supports only one explicit --target at a time; got `{existing}` and `{value}`"

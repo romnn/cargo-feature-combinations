@@ -84,22 +84,29 @@ pub(crate) fn subcommand_token_index(args: &[impl AsRef<str>]) -> Option<usize> 
 
 /// Whether `arg` is a global flag without a value that a command can follow.
 ///
-/// Flags such as `--help` and `--list` are none: Cargo prints something and
-/// never gets to the word behind them.
+/// `--help` is none: Cargo prints its help and never gets to the word behind it.
 pub(super) fn is_cargo_no_value_flag(arg: &str) -> bool {
     matches!(
         arg,
-        "-q" | "--quiet" | "--frozen" | "--locked" | "--offline" | "--verbose"
+        "-q" | "--quiet"
+            | "--frozen"
+            | "--locked"
+            | "--offline"
+            | "-V"
+            | "--version"
+            | "--list"
+            | "--verbose"
     ) || arg.starts_with("-v")
 }
 
 pub(super) fn cargo_flag_takes_value(arg: &str) -> bool {
-    matches!(arg, "--color" | "--config" | "-C" | "-Z")
+    matches!(arg, "--color" | "--config" | "--explain" | "-C" | "-Z")
 }
 
 pub(super) fn cargo_flag_has_inline_value(arg: &str) -> bool {
     arg.starts_with("--color=")
         || arg.starts_with("--config=")
+        || arg.starts_with("--explain=")
         || (arg.starts_with("-C") && arg.len() > 2)
         || (arg.starts_with("-Z") && arg.len() > 2)
 }
@@ -321,8 +328,8 @@ mod test {
     }
 
     #[test_util::test]
-    fn cargo_subcommand_is_absent_behind_a_flag_that_only_prints() {
-        for flag in ["--help", "-h", "--version", "-V", "--list", "--explain"] {
+    fn cargo_subcommand_is_absent_behind_a_help_flag() {
+        for flag in ["--help", "-h"] {
             sim_assert_eq!(
                 cargo_subcommand(&["--verbose", flag, "clippy"]),
                 CargoSubcommand::Other

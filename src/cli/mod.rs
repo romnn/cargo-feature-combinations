@@ -619,13 +619,7 @@ fn set_matrix_target(matrix_tail: &mut MatrixTail, triple: &str) -> eyre::Result
     if triple.is_empty() {
         eyre::bail!("--target requires a value");
     }
-    if let Some(existing) = &matrix_tail.target {
-        eyre::bail!(
-            "cargo-fc supports only one explicit --target at a time; got `{existing}` and `{triple}`"
-        );
-    }
-    matrix_tail.target = Some(triple.to_string());
-    Ok(())
+    crate::target::set_cli_target(&mut matrix_tail.target, triple.to_string())
 }
 
 /// Split `--flag=value` into the flag token and its inline value.
