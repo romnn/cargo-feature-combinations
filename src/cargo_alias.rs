@@ -226,7 +226,7 @@ fn config_args(line: &[String]) -> Vec<String> {
         Some("clippy" | "nextest") => behind,
         // A short form is an alias to Cargo, which keeps the flags in front of one.
         Some(name) if is_shadowable_builtin(name) => [front, behind].concat(),
-        // Any other external command has a `--config` of its own and builds without Cargo's.
+        // For any other external command, the flag may be its own, as it is for `deny`.
         Some(_) => Vec::new(),
     }
 }

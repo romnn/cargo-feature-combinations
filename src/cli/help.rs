@@ -70,9 +70,7 @@ const HELP_TEXT: &str = indoc! {r#"
                                 many cores; reports results per target group. Falls
                                 back to serial for `run` and pruned summaries.
         --no-targets            Ignore configured target lists for this invocation
-                                and build what Cargo builds by default (--target,
-                                then CARGO_BUILD_TARGET, then build.target in
-                                .cargo/config.toml, then host). Combined
+                                and leave the target to Cargo's defaults. Combined
                                 with an explicit --target <triple> it also lifts
                                 package-level `targets` constraints, running every
                                 selected package for that triple with a note per
