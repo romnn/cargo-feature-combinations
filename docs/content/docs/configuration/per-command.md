@@ -63,7 +63,7 @@ Aliases come from two places:
 - **`.cargo/config.toml`**, looked up from the directory cargo-fc runs in.
 - **`CARGO_ALIAS_*` variables**, including those `--env` and `--unset-env` change.
 
-An `env` patch in the manifest cannot redirect an alias, because the patch itself depends on the command the alias selects.
+An `env` patch in the manifest has no influence on this choice, because the patch itself depends on the command the alias selects. Cargo does see it when it runs an alias that shadows a built-in, such as `t` above.
 
 ## Composing target and command
 

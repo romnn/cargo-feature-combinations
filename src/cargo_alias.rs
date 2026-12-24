@@ -160,9 +160,10 @@ fn expand_aliases_with_env(
     let file_aliases = load_aliases(cwd);
     let alias = |name: &str| resolve_alias(name, file_aliases.get(name), &env_var);
 
-    // Like Cargo, expansion replaces the leading token and goes on while the
-    // new leading token is another alias, so a body that starts with a flag or
-    // a `+toolchain` ends the chain and Cargo resolves the rest.
+    // Like Cargo, expansion replaces the command and goes on while the new one
+    // is another alias.
+    // `args` collects the global flags in front of the command, and `rest`
+    // starts with it.
     let mut args = args;
     let mut rest = args.split_off(first);
     let mut chain: Vec<String> = Vec::new();
@@ -184,7 +185,12 @@ fn expand_aliases_with_env(
             );
         }
         if is_shadowable_builtin(&token) && before_shadowing.is_none() {
-            before_shadowing = Some((rest.clone(), chain.len(), alias_provided_double_dash));
+            before_shadowing = Some((
+                args.len(),
+                rest.clone(),
+                chain.len(),
+                alias_provided_double_dash,
+            ));
         }
         alias_provided_double_dash |= expanded.iter().any(|arg| arg == "--");
         locking_flags.extend(
@@ -195,6 +201,9 @@ fn expand_aliases_with_env(
         );
         rest.splice(..1, expanded);
         chain.push(token);
+        if let Some(command) = crate::cli::subcommand_token_index(&rest) {
+            args.extend(rest.drain(..command));
+        }
     }
 
     // A shadowed built-in keeps its built-in meaning unless its alias resolves
@@ -204,9 +213,10 @@ fn expand_aliases_with_env(
         .first()
         .and_then(|token| crate::cli::builtin_canonical_command(token))
         .is_some();
-    if let Some((saved_rest, saved_chain, saved_double_dash)) = before_shadowing
+    if let Some((saved_args, saved_rest, saved_chain, saved_double_dash)) = before_shadowing
         && !ends_at_known_command
     {
+        args.truncate(saved_args);
         rest = saved_rest;
         chain.truncate(saved_chain);
         alias_provided_double_dash = saved_double_dash;
@@ -521,24 +531,28 @@ mod tests {
         Ok(())
     }
 
-    /// A body that starts with a flag ends the chain, leaving the rest to
-    /// Cargo, and a shadowed short form reached that way keeps its meaning.
+    /// Global flags in front of an alias's command are kept, and do not hide
+    /// that the command is another alias.
     #[test_util::test]
-    fn chain_stops_at_a_leading_flag() -> eyre::Result<()> {
+    fn chain_goes_on_behind_global_flags() -> eyre::Result<()> {
         let tmp = TempDir::new()?;
         write(
             &tmp,
             indoc! {r#"
                 [alias]
                 outer = "--quiet inner"
-                inner = "clippy"
+                inner = "--config net.retry=2 clippy --offline"
                 c = "--quiet inner"
+                t = "--quiet nextest run"
             "#},
         )?;
         let expand = |name: &str| expand_aliases(vec![name.to_string()], tmp.path());
 
-        assert_eq!(expand("outer"), ["--quiet", "inner"]);
-        assert_eq!(expand("c"), ["c"]);
+        let clippy = ["--quiet", "--config", "net.retry=2", "clippy", "--offline"];
+        assert_eq!(expand("outer"), clippy);
+        assert_eq!(expand("c"), clippy);
+        // The built-in meaning comes back without the flags of the alias.
+        assert_eq!(expand("t"), ["t"]);
         Ok(())
     }
 
