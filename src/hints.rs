@@ -4,52 +4,49 @@ use crate::cli::{self, Command, Options};
 use crate::config;
 use crate::plan;
 use crate::{print_note, print_warning, ws_metadata_section};
+use color_eyre::eyre;
 use itertools::Itertools;
 
 /// Warn once when configured targets were skipped only because of the built-in
 /// unknown-command default.
-///
-/// `matrix` is not a forwarded cargo command: it always uses configured target
-/// planning.
 pub(crate) fn warn_if_configured_targets_ignored(
     options: &Options,
     raw_token: Option<&str>,
     resolved_token: Option<&str>,
     ws_config: &config::WorkspaceConfig,
     ws_key: &str,
-    selected: &[plan::targets::SelectedPackage<'_>],
-) {
-    // `--no-targets` deliberately ignores configured target lists and falls back
-    // to Cargo's default single target, so it should not also warn.
-    if options.flags.no_targets == Some(true) {
-        return;
-    }
-
-    if selected
-        .iter()
-        .any(|package| !package.ignore_configured_targets)
-    {
-        return;
-    }
-
+    target_plans: &plan::targets::TargetPlans<'_>,
+) -> eyre::Result<()> {
     // `matrix` is not a forwarded cargo command: it always uses configured
     // target planning.
-    if matches!(options.command, Some(Command::FeatureMatrix { .. })) {
-        return;
+    if matches!(options.command, Some(Command::FeatureMatrix { .. }))
+        || cli::builtin_target_capability(resolved_token.or(raw_token))
+    {
+        return Ok(());
     }
 
-    let has_implicitly_skipped_configured_targets = selected.iter().any(|package| {
-        !package.target_decision_explicit
-            && (target_patch_configures_non_empty_list(ws_config.base.settings.targets.as_ref())
+    let mut has_implicitly_skipped_configured_targets = false;
+    for planned in target_plans.plans.iter().flat_map(|plan| &plan.packages) {
+        // A target section can opt in for some targets only.
+        if planned.target.source.is_configured() {
+            return Ok(());
+        }
+        let has_configured_targets =
+            target_patch_configures_non_empty_list(ws_config.base.settings.targets.as_ref())
                 || target_patch_configures_non_empty_list(
-                    package.config.base.settings.targets.as_ref(),
-                ))
-    });
+                    planned.config.base.settings.targets.as_ref(),
+                );
+        // `--no-targets` and an `expand_targets` setting skip them on purpose.
+        let decision =
+            config::Chain::base(ws_config, Some(planned.config), raw_token, resolved_token)
+                .target_expansion(options.flags, false)?;
+        has_implicitly_skipped_configured_targets |= has_configured_targets && !decision.explicit;
+    }
     let warning_token = raw_token.or(resolved_token);
     // The command that runs decides, so an alias that shadows a quiet command
     // such as `rm` still gets the hint.
     if cli::known_quiet_cargo_subcommand(resolved_token.or(raw_token)) {
-        return;
+        return Ok(());
     }
     if has_implicitly_skipped_configured_targets
         && let Some(token) = warning_token.filter(|t| !t.is_empty())
@@ -62,6 +59,7 @@ pub(crate) fn warn_if_configured_targets_ignored(
             ws_metadata_section(ws_key),
         );
     }
+    Ok(())
 }
 
 fn target_patch_configures_non_empty_list(patch: Option<&config::patch::TargetListPatch>) -> bool {

@@ -70,12 +70,7 @@ fn matrix_rows_opts(
     let selected: Vec<SelectedPackage<'_>> = packages
         .iter()
         .zip(&configs)
-        .map(|(package, config)| SelectedPackage {
-            package,
-            config,
-            ignore_configured_targets: false,
-            target_decision_explicit: false,
-        })
+        .map(|(package, config)| SelectedPackage { package, config })
         .collect();
     let base_exclude = meta.base_workspace_exclude_packages()?;
 
@@ -85,7 +80,7 @@ fn matrix_rows_opts(
             force: force_cli_target,
         },
         None if capability_allowed => TargetExpansion::Configured,
-        None => TargetExpansion::Denied,
+        None => TargetExpansion::OptIn,
     };
     let target_plans = build_target_plans(
         &selected,
@@ -557,29 +552,22 @@ fn unavailable_target_with_override_fails_clearly() -> eyre::Result<()> {
     let selected: Vec<SelectedPackage<'_>> = packages
         .iter()
         .zip(&configs)
-        .map(|(package, config)| SelectedPackage {
-            package,
-            config,
-            ignore_configured_targets: false,
-            target_decision_explicit: false,
-        })
+        .map(|(package, config)| SelectedPackage { package, config })
         .collect();
     let base_exclude = meta.base_workspace_exclude_packages()?;
     let env = TargetEnvironment::with_host("host-triple");
     let mut eval = cargo_feature_combinations::cfg_eval::RustcCfgEvaluator::new(None, None);
 
-    let target_plans = build_target_plans(
+    let err = build_target_plans(
         &selected,
         &ws_config,
         &base_exclude,
         TargetPlanRequest::default(),
         &env,
         &mut eval,
-    )?;
-    let context = matrix_context(&ws_config);
-    let err = build_execution_plans(&target_plans, FlagConfig::default(), &context, &mut eval)
-        .err()
-        .ok_or_eyre("expected unavailable target to fail")?;
+    )
+    .err()
+    .ok_or_eyre("expected unavailable target to fail")?;
     assert!(
         err.to_string().contains("definitely-not-a-real-triple")
             || format!("{err:?}").contains("definitely-not-a-real-triple"),

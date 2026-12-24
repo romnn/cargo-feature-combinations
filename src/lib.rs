@@ -285,19 +285,22 @@ fn planning_args(options: &Options, prepared: &PreparedCargoCommand) -> Vec<Stri
         .collect()
 }
 
+/// Reads the manifests of the workspace, with the Cargo that builds it.
+///
+/// Without the dependency graph, Cargo has nothing to download and no `Cargo.lock` to update.
 fn load_metadata(
     options: &Options,
-    planning_args: &[String],
+    toolchain: Option<&toolchain::ToolchainOverride>,
 ) -> eyre::Result<cargo_metadata::Metadata> {
     let mut cmd = cargo_metadata::MetadataCommand::new();
+    cmd.no_deps();
+    if let Some(toolchain) = toolchain {
+        cmd.cargo_path(toolchain.cargo())
+            .env("RUSTUP_TOOLCHAIN", toolchain.name());
+    }
     if let Some(manifest_path) = &options.manifest_path {
         cmd.manifest_path(manifest_path);
     }
-    // Metadata discovery resolves dependencies and may update Cargo.lock, so
-    // `--frozen`/`--locked`/`--offline` must constrain it like any other
-    // cargo invocation.
-    // `--config` can patch a dependency.
-    cmd.other_options(planning_args);
     Ok(cmd.exec()?)
 }
 
@@ -326,8 +329,13 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
     let mut prepared = prepare_cargo_command(cargo_args, &cargo_config, &alias_env)?;
     apply_alias_flags(&mut prepared, &mut options)?;
 
-    let planning_args = planning_args(&options, &prepared);
-    let metadata = load_metadata(&options, &planning_args)?;
+    // Taken off the forwarded args, because a `+toolchain` reaching the child is a
+    // hard error there: `$CARGO` names a toolchain-pinned binary, and only
+    // rustup's proxy ever understands the token.
+    let mut cargo_args: Vec<&str> = prepared.args.iter().map(String::as_str).collect();
+    let toolchain_name = cli::rustup_toolchain(&cargo_args);
+    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
+    let metadata = load_metadata(&options, toolchain.as_ref())?;
 
     let ws_config = metadata.workspace_config()?;
     // Discover candidate packages without applying workspace exclusions; those
@@ -343,27 +351,15 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         .collect::<eyre::Result<Vec<_>>>()?;
 
     let tokens = prepared.tokens();
-    let selected =
-        selected_packages_for_target_planning(&packages, &configs, &options, &ws_config, tokens)?;
+    let selected: Vec<_> = packages
+        .iter()
+        .zip(&configs)
+        .map(|(package, config)| plan::targets::SelectedPackage { package, config })
+        .collect();
 
     // Echo the user's own metadata alias in capability hints/warnings.
     let ws_key = find_metadata_value(&metadata.workspace_metadata)
         .map_or(DEFAULT_METADATA_KEY, |(_, key)| key);
-    hints::warn_if_configured_targets_ignored(
-        &options,
-        tokens.raw,
-        tokens.resolved,
-        &ws_config,
-        ws_key,
-        &selected,
-    );
-
-    // Taken off the forwarded args, because a `+toolchain` reaching the child is a
-    // hard error there: `$CARGO` names a toolchain-pinned binary, and only
-    // rustup's proxy ever understands the token.
-    let mut cargo_args: Vec<&str> = prepared.args.iter().map(String::as_str).collect();
-    let toolchain_name = cli::rustup_toolchain(&cargo_args);
-    let toolchain = toolchain::take_override(&mut cargo_args, &toolchain::RustupToolchainResolver)?;
     // The builds run on that toolchain, so its `rustc` says what the host is.
     let env = TargetEnvironment::detect(
         toolchain.as_ref(),
@@ -377,14 +373,24 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         &ws_config,
         &base_exclude,
         plan::targets::TargetPlanRequest {
-            expansion: target_expansion(prepared.cli_target.as_deref(), &options, &selected),
+            expansion: target_expansion(prepared.cli_target.as_deref(), &options, tokens),
             raw_command: tokens.raw,
             resolved_command: tokens.resolved,
+            cli_flags: options.flags,
         },
         &env,
         &mut evaluator,
     )?;
+    hints::warn_if_configured_targets_ignored(
+        &options,
+        tokens.raw,
+        tokens.resolved,
+        &ws_config,
+        ws_key,
+        &target_plans,
+    )?;
 
+    let planning_args = planning_args(&options, &prepared);
     // The matrix is planned from the same inputs as the run it previews.
     let matrix = matches!(options.command, Some(Command::FeatureMatrix { .. }));
     let context = plan::execution::PlanBuildContext {
@@ -437,8 +443,12 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
 fn target_expansion<'a>(
     cli_target: Option<&'a str>,
     options: &Options,
-    selected: &[plan::targets::SelectedPackage<'_>],
+    tokens: CommandTokens<'_>,
 ) -> plan::targets::TargetExpansion<'a> {
+    // `matrix` is not a forwarded cargo command: it always uses configured
+    // target planning.
+    let takes_target_flag = matches!(options.command, Some(Command::FeatureMatrix { .. }))
+        || cli::builtin_target_capability(tokens.resolved.or(tokens.raw));
     match cli_target {
         Some(cli) => plan::targets::TargetExpansion::Explicit {
             triple: cli,
@@ -448,13 +458,8 @@ fn target_expansion<'a>(
             // foreign-target builds a package opted out of.
             force: options.flags.no_targets == Some(true),
         },
-        None if selected
-            .iter()
-            .any(|package| !package.ignore_configured_targets) =>
-        {
-            plan::targets::TargetExpansion::Configured
-        }
-        None => plan::targets::TargetExpansion::Denied,
+        None if takes_target_flag => plan::targets::TargetExpansion::Configured,
+        None => plan::targets::TargetExpansion::OptIn,
     }
 }
 
@@ -524,48 +529,6 @@ fn prepare_cargo_command(
         alias_locking_flags: alias_expansion.locking_flags,
         config_args,
     })
-}
-
-fn selected_packages_for_target_planning<'a>(
-    packages: &[&'a cargo_metadata::Package],
-    configs: &'a [config::Config],
-    options: &Options,
-    ws_config: &config::WorkspaceConfig,
-    tokens: CommandTokens<'_>,
-) -> eyre::Result<Vec<plan::targets::SelectedPackage<'a>>> {
-    let command_token = tokens.resolved.or(tokens.raw);
-    let default_target_capability = matches!(options.command, Some(Command::FeatureMatrix { .. }))
-        || cli::builtin_target_capability(command_token);
-    let default_diagnostics_allowed = cli::builtin_diagnostics_safe(command_token);
-
-    let mut selected = Vec::new();
-    for (package, package_config) in packages.iter().zip(configs) {
-        // This resolution only decides target-selection capability; the resolved
-        // driver is discarded, so the driver inputs are left unset.
-        let command_config =
-            config::Chain::base(ws_config, Some(package_config), tokens.raw, tokens.resolved)
-                .resolve(
-                    config::resolve::CliOverlay {
-                        flags: options.flags,
-                        driver: None,
-                        env_set: &[],
-                        env_remove: &[],
-                    },
-                    config::resolve::ResolvePolicy {
-                        default_diagnostics_allowed,
-                        default_targets_enabled: default_target_capability,
-                    },
-                )?;
-        selected.push(plan::targets::SelectedPackage {
-            package,
-            config: package_config,
-            ignore_configured_targets: command_config.flags.no_targets
-                || !command_config.targets_enabled,
-            target_decision_explicit: command_config.flags.no_targets
-                || command_config.targets_explicit,
-        });
-    }
-    Ok(selected)
 }
 
 fn print_matrix_command(
@@ -688,13 +651,18 @@ fn select_candidate_packages<'a>(
     // When `--manifest-path` points to a workspace member, `cargo metadata`
     // still returns the entire workspace. Unless the user explicitly selected
     // packages via `-p/--package` or `--workspace`, default to only processing
-    // the root package resolved by Cargo for the given manifest.
-    if options.manifest_path.is_some()
+    // the package of that manifest. A virtual manifest has none.
+    if let Some(manifest_path) = &options.manifest_path
         && !options.workspace
         && options.packages.is_empty()
-        && let Some(root) = metadata.root_package()
+        && let Some(named) = packages.iter().copied().find(|package| {
+            package
+                .manifest_path
+                .canonicalize()
+                .is_ok_and(|path| path == *manifest_path)
+        })
     {
-        packages.retain(|p| p.id == root.id);
+        packages.retain(|package| package.id == named.id);
     }
 
     // Filter excluded packages via CLI arguments
@@ -776,30 +744,20 @@ mod test {
         }
     }
 
+    /// Whether the command ignores configured targets, and whether a setting or flag says so.
     fn target_selection_state(
         options: &Options,
         ws: &config::WorkspaceConfig,
+        package: &config::Config,
         raw: Option<&str>,
         resolved: Option<&str>,
     ) -> eyre::Result<(bool, bool)> {
-        let package = test_package("a")?;
-        let config = config::Config::default();
-        let packages = [&package];
-        let configs = [config];
-        let selected = selected_packages_for_target_planning(
-            &packages,
-            &configs,
-            options,
-            ws,
-            CommandTokens { raw, resolved },
+        let expansion = target_expansion(None, options, CommandTokens { raw, resolved });
+        let decision = config::Chain::base(ws, Some(package), raw, resolved).target_expansion(
+            options.flags,
+            matches!(expansion, plan::targets::TargetExpansion::Configured),
         )?;
-        let [selected] = selected.as_slice() else {
-            eyre::bail!("expected one selected package, got {}", selected.len());
-        };
-        Ok((
-            selected.ignore_configured_targets,
-            selected.target_decision_explicit,
-        ))
+        Ok((!decision.enabled, decision.explicit))
     }
 
     #[test_util::test]
@@ -1166,8 +1124,13 @@ mod test {
             ..Options::default()
         };
         let ws = config::WorkspaceConfig::default();
-        let (ignore_configured_targets, target_decision_explicit) =
-            target_selection_state(&options, &ws, Some("check"), Some("check"))?;
+        let (ignore_configured_targets, target_decision_explicit) = target_selection_state(
+            &options,
+            &ws,
+            &config::Config::default(),
+            Some("check"),
+            Some("check"),
+        )?;
 
         assert!(ignore_configured_targets);
         assert!(target_decision_explicit);
@@ -1178,8 +1141,13 @@ mod test {
     fn builtin_command_allows_capability_without_no_targets() -> eyre::Result<()> {
         let options = Options::default();
         let ws = config::WorkspaceConfig::default();
-        let (ignore_configured_targets, target_decision_explicit) =
-            target_selection_state(&options, &ws, Some("check"), Some("check"))?;
+        let (ignore_configured_targets, target_decision_explicit) = target_selection_state(
+            &options,
+            &ws,
+            &config::Config::default(),
+            Some("check"),
+            Some("check"),
+        )?;
 
         assert!(!ignore_configured_targets);
         assert!(!target_decision_explicit);
@@ -1197,8 +1165,13 @@ mod test {
                 ..config::CommandCapabilities::default()
             },
         );
-        let (ignore_configured_targets, target_decision_explicit) =
-            target_selection_state(&options, &ws, Some("build"), Some("build"))?;
+        let (ignore_configured_targets, target_decision_explicit) = target_selection_state(
+            &options,
+            &ws,
+            &config::Config::default(),
+            Some("build"),
+            Some("build"),
+        )?;
 
         assert!(ignore_configured_targets);
         assert!(target_decision_explicit);
@@ -1224,25 +1197,11 @@ mod test {
                 ..config::CommandCapabilities::default()
             },
         );
-        let package = test_package("a")?;
-        let packages = [&package];
-        let configs = [config];
-        let selected = selected_packages_for_target_planning(
-            &packages,
-            &configs,
-            &options,
-            &ws,
-            CommandTokens {
-                raw: Some("build"),
-                resolved: Some("build"),
-            },
-        )?;
-        let [selected] = selected.as_slice() else {
-            eyre::bail!("expected one selected package, got {}", selected.len());
-        };
+        let (ignore_configured_targets, target_decision_explicit) =
+            target_selection_state(&options, &ws, &config, Some("build"), Some("build"))?;
 
-        assert!(!selected.ignore_configured_targets);
-        assert!(!selected.target_decision_explicit);
+        assert!(!ignore_configured_targets);
+        assert!(!target_decision_explicit);
         Ok(())
     }
 
@@ -1250,8 +1209,13 @@ mod test {
     fn resolved_alias_inherits_builtin_capability_by_default() -> eyre::Result<()> {
         let options = Options::default();
         let ws = config::WorkspaceConfig::default();
-        let (ignore_configured_targets, target_decision_explicit) =
-            target_selection_state(&options, &ws, Some("lint"), Some("clippy"))?;
+        let (ignore_configured_targets, target_decision_explicit) = target_selection_state(
+            &options,
+            &ws,
+            &config::Config::default(),
+            Some("lint"),
+            Some("clippy"),
+        )?;
 
         assert!(!ignore_configured_targets);
         assert!(!target_decision_explicit);
@@ -1269,8 +1233,13 @@ mod test {
                 ..config::CommandCapabilities::default()
             },
         );
-        let (ignore_configured_targets, target_decision_explicit) =
-            target_selection_state(&options, &ws, Some("lint"), Some("clippy"))?;
+        let (ignore_configured_targets, target_decision_explicit) = target_selection_state(
+            &options,
+            &ws,
+            &config::Config::default(),
+            Some("lint"),
+            Some("clippy"),
+        )?;
 
         assert!(ignore_configured_targets);
         assert!(target_decision_explicit);
@@ -1288,8 +1257,13 @@ mod test {
                 ..config::CommandCapabilities::default()
             },
         );
-        let (ignore_configured_targets, target_decision_explicit) =
-            target_selection_state(&options, &ws, Some("lint"), Some("custom-wrapper"))?;
+        let (ignore_configured_targets, target_decision_explicit) = target_selection_state(
+            &options,
+            &ws,
+            &config::Config::default(),
+            Some("lint"),
+            Some("custom-wrapper"),
+        )?;
 
         assert!(!ignore_configured_targets);
         assert!(target_decision_explicit);
@@ -1308,7 +1282,7 @@ mod test {
         };
         let ws = config::WorkspaceConfig::default();
         let (ignore_configured_targets, target_decision_explicit) =
-            target_selection_state(&options, &ws, None, None)?;
+            target_selection_state(&options, &ws, &config::Config::default(), None, None)?;
 
         assert!(ignore_configured_targets);
         assert!(target_decision_explicit);

@@ -274,3 +274,77 @@ fn failing_to_ask_cargo_is_an_error() -> eyre::Result<()> {
     assert!(stderr.contains("no-such-target"), "{stderr}");
     Ok(())
 }
+
+/// The matrix comes from the manifests alone, so nothing is resolved, downloaded or written.
+#[test_util::test]
+fn planning_does_not_resolve_dependencies() -> eyre::Result<()> {
+    let package = single_crate(indoc::indoc! {r#"
+        [package]
+        name = "app"
+        version = "0.1.0"
+        edition = "2021"
+
+        [features]
+        a = []
+
+        [dependencies]
+        foo = "1"
+    "#})?;
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-fc"))
+        .args(["fc", "matrix"])
+        // Without an index, Cargo cannot know the dependency.
+        .env("CARGO_HOME", package.child("cargo-home").path())
+        .env("CARGO_NET_OFFLINE", "true")
+        .current_dir(package.path())
+        .output()?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!package.child("Cargo.lock").path().exists());
+    Ok(())
+}
+
+/// A target section decides for its target alone, and the host needs no `--target` flag.
+#[test_util::test]
+fn target_section_turns_expansion_back_on() -> eyre::Result<()> {
+    let host = {
+        let package = package("cfg(windows)", "")?;
+        let rows = rows(
+            &package,
+            &["matrix", "--target", "host-tuple", "--packages-only"],
+        )?;
+        rows.into_iter()
+            .map(|(target, _)| target)
+            .collect::<Vec<_>>()
+    };
+    let config = |general: &str, wasm: &str| {
+        indoc::formatdoc! {r#"
+            targets = ["host-tuple", "wasm32-unknown-unknown", "x86_64-unknown-freebsd"]
+            [package.metadata.cargo-fc.subcommands.test]
+            expand_targets = {general}
+            [package.metadata.cargo-fc.target.'cfg(target_arch = "wasm32")'.subcommands.test]
+            expand_targets = {wasm}
+        "#}
+    };
+    let wasm = "wasm32-unknown-unknown".to_string();
+    let freebsd = "x86_64-unknown-freebsd".to_string();
+
+    for (general, on_wasm, others) in [
+        ("false", "true", vec![wasm.clone()]),
+        ("true", "false", vec![freebsd.clone()]),
+        ("false", "false", vec![]),
+        ("true", "true", vec![wasm, freebsd]),
+    ] {
+        let package = package("cfg(windows)", &config(general, on_wasm))?;
+        let targets: Vec<String> = rows(&package, &["matrix", "test", "--packages-only"])?
+            .into_iter()
+            .map(|(target, _)| target)
+            .collect();
+        sim_assert_eq!(
+            targets,
+            [host.clone(), others].concat(),
+            "{general} {on_wasm}"
+        );
+    }
+    Ok(())
+}

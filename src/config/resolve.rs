@@ -62,8 +62,6 @@ pub(crate) struct Resolved {
     pub(crate) ignored_diagnostics_config: bool,
     pub(crate) driver: Option<String>,
     pub(crate) env: ResolvedEnv,
-    pub(crate) targets_enabled: bool,
-    pub(crate) targets_explicit: bool,
     pub(crate) features: ResolvedFeatures,
 }
 
@@ -78,7 +76,14 @@ pub(crate) struct CliOverlay<'a> {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ResolvePolicy {
     pub(crate) default_diagnostics_allowed: bool,
-    pub(crate) default_targets_enabled: bool,
+}
+
+/// Whether a command builds the targets it is configured for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TargetExpansionDecision {
+    pub(crate) enabled: bool,
+    /// Whether a setting or a flag decided, and not the default of the command.
+    pub(crate) explicit: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -99,8 +104,6 @@ impl Chain<'_> {
         let flag_result = resolve_flags(layers, cli.flags, policy.default_diagnostics_allowed)?;
         let driver = resolve_driver(layers, cli.driver)?;
         let env = resolve_env(layers, cli.env_set, cli.env_remove)?;
-        let (targets_enabled, targets_explicit) =
-            resolve_expand_targets(layers, policy.default_targets_enabled)?;
         let features = resolve_features(layers)?;
 
         Ok(Resolved {
@@ -108,9 +111,25 @@ impl Chain<'_> {
             ignored_diagnostics_config: flag_result.ignored_diagnostics_config,
             driver,
             env,
-            targets_enabled,
-            targets_explicit,
             features,
+        })
+    }
+
+    /// Decides whether the command builds the targets it is configured for.
+    ///
+    /// `default_enabled` holds for a command that no `expand_targets` setting mentions.
+    pub(crate) fn target_expansion(
+        &self,
+        cli_flags: FlagConfig,
+        default_enabled: bool,
+    ) -> eyre::Result<TargetExpansionDecision> {
+        let start = inheritance_start(&self.layers);
+        let layers = self.layers.get(start..).unwrap_or(&[]);
+        let no_targets = resolve_flags(layers, cli_flags, true)?.flags.no_targets;
+        let (enabled, explicit) = resolve_expand_targets(layers, default_enabled)?;
+        Ok(TargetExpansionDecision {
+            enabled: enabled && !no_targets,
+            explicit: explicit || no_targets,
         })
     }
 
@@ -511,7 +530,6 @@ pub fn resolve_config<E: CfgEvaluator>(
             },
             ResolvePolicy {
                 default_diagnostics_allowed: true,
-                default_targets_enabled: true,
             },
         )?
         .features)
@@ -576,7 +594,6 @@ mod tests {
             },
             ResolvePolicy {
                 default_diagnostics_allowed,
-                default_targets_enabled: true,
             },
         )
     }
@@ -773,7 +790,6 @@ mod tests {
             },
             ResolvePolicy {
                 default_diagnostics_allowed: true,
-                default_targets_enabled: true,
             },
         )?;
 
@@ -861,7 +877,6 @@ mod tests {
             },
             ResolvePolicy {
                 default_diagnostics_allowed: true,
-                default_targets_enabled: true,
             },
         )?;
 
@@ -971,7 +986,6 @@ mod tests {
             },
             ResolvePolicy {
                 default_diagnostics_allowed: true,
-                default_targets_enabled: true,
             },
         )?;
 
@@ -1018,7 +1032,6 @@ mod tests {
             },
             ResolvePolicy {
                 default_diagnostics_allowed: true,
-                default_targets_enabled: true,
             },
         )
         .err()
@@ -1087,7 +1100,6 @@ mod tests {
                 },
                 ResolvePolicy {
                     default_diagnostics_allowed: true,
-                    default_targets_enabled: true,
                 },
             )
             .err()

@@ -379,9 +379,10 @@ fn every_row_names_its_target_beside_a_target_from_cargo_config() -> eyre::Resul
     Ok(())
 }
 
-/// `cargo metadata` creates a missing `Cargo.lock` unless `--locked` reaches it.
+/// `cargo tree`, which tells what a feature enables on a target, creates a missing `Cargo.lock`
+/// unless `--locked` reaches it.
 #[test_util::test]
-fn locking_flags_from_an_alias_reach_cargo_metadata() -> eyre::Result<()> {
+fn locking_flags_from_an_alias_reach_cargo_tree() -> eyre::Result<()> {
     for (alias, args) in [
         (r#"ck = "check --locked""#, &["ck"][..]),
         (r#"ck = "check --locked""#, &["matrix", "ck"][..]),
@@ -401,8 +402,24 @@ fn locking_flags_from_an_alias_reach_cargo_metadata() -> eyre::Result<()> {
             name = "app"
             version = "0.1.0"
             edition = "2021"
+
+            [features]
+            tls = ["foo/std"]
+
+            [target.'cfg(windows)'.dependencies]
+            foo = { path = "foo", optional = true }
         "#})?;
         temp.child("src/lib.rs").write_str("")?;
+        temp.child("foo/Cargo.toml").write_str(indoc! {r#"
+            [package]
+            name = "foo"
+            version = "0.1.0"
+            edition = "2021"
+
+            [features]
+            std = []
+        "#})?;
+        temp.child("foo/src/lib.rs").write_str("")?;
         temp.child(".cargo/config.toml").write_str(&formatdoc! {"
             [alias]
             {alias}
@@ -424,5 +441,54 @@ fn locking_flags_from_an_alias_reach_cargo_metadata() -> eyre::Result<()> {
         assert!(stderr.contains("--locked"), "{args:?}: {stderr}");
         assert!(!temp.child("Cargo.lock").path().exists(), "{args:?}");
     }
+    Ok(())
+}
+
+/// The `+toolchain` also reads the manifests, which can need its Cargo.
+#[test_util::test]
+fn toolchain_applies_from_the_first_cargo_call() -> eyre::Result<()> {
+    let fixture = Fixture::new()?;
+    let log = fixture.temp.child("calls");
+    let real_cargo = std::env::var_os("CARGO").ok_or_else(|| eyre::eyre!("no cargo"))?;
+    let bin = fixture.temp.child("bin");
+    for (name, script) in [
+        ("rustup", r#"echo "$TOOLCHAIN_CARGO""#),
+        (
+            "toolchain-cargo",
+            r#"echo "$RUSTUP_TOOLCHAIN $1" >> "$CALLS"; RUSTUP_TOOLCHAIN= exec "$REAL_CARGO" "$@""#,
+        ),
+    ] {
+        let program = bin.child(name);
+        program.write_str(&formatdoc! {r"
+            #!/bin/sh
+            {script}
+        "})?;
+        std::fs::set_permissions(
+            program.path(),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )?;
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        std::iter::once(bin.path().to_path_buf()).chain(std::env::split_paths(&path)),
+    )?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-fc"))
+        .current_dir(fixture.path("ws")?)
+        .args(["fc", "+special", "check"])
+        .env("PATH", path)
+        .env("TOOLCHAIN_CARGO", bin.child("toolchain-cargo").path())
+        .env("REAL_CARGO", real_cargo)
+        .env("CALLS", log.path())
+        .output()?;
+
+    // The run ends early, because this toolchain has no `rustc`.
+    let calls = std::fs::read_to_string(log.path())?;
+    assert_eq!(
+        calls.lines().next(),
+        Some("special metadata"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     Ok(())
 }

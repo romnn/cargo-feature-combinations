@@ -583,8 +583,6 @@ fn execute_and_prune(temp: &TempDir, matching_cfgs: &[&str]) -> eyre::Result<Pru
     let selected = vec![cargo_feature_combinations::plan::targets::SelectedPackage {
         package: pkg,
         config: &config,
-        ignore_configured_targets: false,
-        target_decision_explicit: true,
     }];
     let ws = WorkspaceConfig::default();
     let env = TargetEnvironment::with_host("host");
@@ -598,8 +596,7 @@ fn execute_and_prune(temp: &TempDir, matching_cfgs: &[&str]) -> eyre::Result<Pru
                 triple: "x",
                 force: false,
             },
-            raw_command: None,
-            resolved_command: None,
+            ..Default::default()
         },
         &env,
         &mut planning_eval,

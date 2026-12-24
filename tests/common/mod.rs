@@ -87,12 +87,7 @@ pub fn matrix_rows_for_command(
     let selected: Vec<SelectedPackage<'_>> = packages
         .iter()
         .zip(&configs)
-        .map(|(package, config)| SelectedPackage {
-            package,
-            config,
-            ignore_configured_targets: false,
-            target_decision_explicit: false,
-        })
+        .map(|(package, config)| SelectedPackage { package, config })
         .collect();
     let base_exclude = meta.base_workspace_exclude_packages()?;
 
