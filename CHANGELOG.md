@@ -61,6 +61,9 @@
 - `--locked`, `--offline` and `--frozen` in a cargo alias, such as
   `ck = "check --offline"`, now also apply to the `cargo metadata` call before
   the builds (#54).
+- The GitHub Actions jobs in the guide now pass `--no-default-features`. Without
+  it, Cargo built every row of `cargo fc matrix` with the default features on, so
+  copies of these jobs need the flag as well (#67).
 
 ## [0.10.0]
 
