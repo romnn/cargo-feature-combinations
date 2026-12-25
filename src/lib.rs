@@ -381,14 +381,7 @@ pub fn run(bin_name: &str) -> eyre::Result<()> {
         &env,
         &mut evaluator,
     )?;
-    hints::warn_if_configured_targets_ignored(
-        &options,
-        tokens.raw,
-        tokens.resolved,
-        &ws_config,
-        ws_key,
-        &target_plans,
-    )?;
+    hints::warn_if_configured_targets_ignored(tokens.raw, tokens.resolved, ws_key, &target_plans);
 
     let planning_args = planning_args(&options, &prepared);
     // The matrix is planned from the same inputs as the run it previews.

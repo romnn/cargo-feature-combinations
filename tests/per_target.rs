@@ -558,16 +558,18 @@ fn unavailable_target_with_override_fails_clearly() -> eyre::Result<()> {
     let env = TargetEnvironment::with_host("host-triple");
     let mut eval = cargo_feature_combinations::cfg_eval::RustcCfgEvaluator::new(None, None);
 
-    let err = build_target_plans(
+    let target_plans = build_target_plans(
         &selected,
         &ws_config,
         &base_exclude,
         TargetPlanRequest::default(),
         &env,
         &mut eval,
-    )
-    .err()
-    .ok_or_eyre("expected unavailable target to fail")?;
+    )?;
+    let context = matrix_context(&ws_config);
+    let err = build_execution_plans(&target_plans, FlagConfig::default(), &context, &mut eval)
+        .err()
+        .ok_or_eyre("expected unavailable target to fail")?;
     assert!(
         err.to_string().contains("definitely-not-a-real-triple")
             || format!("{err:?}").contains("definitely-not-a-real-triple"),

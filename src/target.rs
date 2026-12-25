@@ -65,12 +65,6 @@ impl TargetSource {
         )
     }
 
-    /// Whether cargo-fc's own `targets` lists name the target.
-    #[must_use]
-    pub fn is_configured(self) -> bool {
-        matches!(self, Self::PackageConfig | Self::WorkspaceConfig)
-    }
-
     /// Whether Cargo's own configuration names the target.
     ///
     /// Such a project already builds with plain Cargo, so cargo-fc must not pick

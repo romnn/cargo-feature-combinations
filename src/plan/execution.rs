@@ -146,7 +146,7 @@ impl ExecutionPlanSet<'_> {
 ///
 /// An aggregated invocation that mixes the host with cross targets keeps
 /// every flag, including the host's: dropping one would silently narrow what
-/// Cargo builds.
+/// Cargo builds. So one target that needs a flag makes all others need one.
 ///
 /// `omit_host_target_flag = false` opts out, for a workspace that wants the
 /// host row to build under `target/<triple>/` like every other configured
@@ -157,9 +157,13 @@ fn inject_target_args<'t>(
     targets: impl IntoIterator<Item = &'t EffectiveTarget>,
     flags: ResolvedFlags,
 ) -> Vec<String> {
+    let targets: Vec<&EffectiveTarget> = targets.into_iter().collect();
+    let needs_flag = |target: &&EffectiveTarget| target.source.should_inject_target_arg();
+    if !targets.iter().any(needs_flag) {
+        return Vec::new();
+    }
     let triples: Vec<String> = targets
         .into_iter()
-        .filter(|target| target.source.should_inject_target_arg())
         .map(|target| target.triple.to_string())
         .collect();
     if flags.inject_host_target_flag {
@@ -436,7 +440,7 @@ mod test {
                 }],
             }],
             base_exclude: std::collections::HashSet::new(),
-            contains_configured_assignments: true,
+            ignores_configured_targets: false,
         };
 
         let workspace_config = crate::config::WorkspaceConfig::default();
@@ -473,7 +477,7 @@ mod test {
                 }],
             }],
             base_exclude: std::collections::HashSet::from(["drop".to_string()]),
-            contains_configured_assignments: true,
+            ignores_configured_targets: false,
         };
 
         let workspace_config = crate::config::WorkspaceConfig::default();
@@ -518,7 +522,7 @@ mod test {
                 }],
             }],
             base_exclude: std::collections::HashSet::new(),
-            contains_configured_assignments: false,
+            ignores_configured_targets: false,
         };
 
         let mut evaluator = StubEval;
@@ -614,7 +618,7 @@ mod test {
                         .collect(),
                 }],
                 base_exclude: std::collections::HashSet::new(),
-                contains_configured_assignments: false,
+                ignores_configured_targets: false,
             };
             let plan_set = build_execution_plans(
                 &target_plans,
@@ -680,11 +684,18 @@ mod test {
     #[test_util::test]
     fn aggregated_group_keeps_the_host_flag_alongside_cross_targets() {
         let plan_set = plan_set_with_host(Some("host"));
+        // The host of a command that is expanded only for other targets.
+        let default = EffectiveTarget {
+            triple: TargetTriple::from("host"),
+            source: TargetSource::Host,
+        };
 
-        sim_assert_eq!(
-            plan_set.inject_target_args([&configured("host"), &configured("wasm")], flags(None)),
-            vec!["host".to_string(), "wasm".to_string()]
-        );
+        for host in [configured("host"), default] {
+            sim_assert_eq!(
+                plan_set.inject_target_args([&host, &configured("wasm")], flags(None)),
+                vec!["host".to_string(), "wasm".to_string()]
+            );
+        }
     }
 
     #[test_util::test]

@@ -304,47 +304,84 @@ fn planning_does_not_resolve_dependencies() -> eyre::Result<()> {
     Ok(())
 }
 
-/// A target section decides for its target alone, and the host needs no `--target` flag.
+/// A package without dependencies that lists `targets`, and turns `test` on or off in general and
+/// for wasm.
+fn expanding(targets: &str, general: bool, wasm: bool) -> eyre::Result<TempDir> {
+    single_crate(&indoc::formatdoc! {r#"
+        [package]
+        name = "app"
+        version = "0.1.0"
+        edition = "2021"
+
+        [package.metadata.cargo-fc]
+        targets = {targets}
+        [package.metadata.cargo-fc.subcommands.test]
+        expand_targets = {general}
+        [package.metadata.cargo-fc.target.'cfg(target_arch = "wasm32")'.subcommands.test]
+        expand_targets = {wasm}
+    "#})
+}
+
+/// The general setting decides whether the command runs for the host, and a target section adds or
+/// removes its own target.
 #[test_util::test]
 fn target_section_turns_expansion_back_on() -> eyre::Result<()> {
-    let host = {
-        let package = package("cfg(windows)", "")?;
-        let rows = rows(
-            &package,
-            &["matrix", "--target", "host-tuple", "--packages-only"],
-        )?;
-        rows.into_iter()
-            .map(|(target, _)| target)
-            .collect::<Vec<_>>()
-    };
-    let config = |general: &str, wasm: &str| {
-        indoc::formatdoc! {r#"
-            targets = ["host-tuple", "wasm32-unknown-unknown", "x86_64-unknown-freebsd"]
-            [package.metadata.cargo-fc.subcommands.test]
-            expand_targets = {general}
-            [package.metadata.cargo-fc.target.'cfg(target_arch = "wasm32")'.subcommands.test]
-            expand_targets = {wasm}
-        "#}
-    };
-    let wasm = "wasm32-unknown-unknown".to_string();
-    let freebsd = "x86_64-unknown-freebsd".to_string();
+    let (host, wasm, freebsd) = ("host", "wasm32-unknown-unknown", "x86_64-unknown-freebsd");
+    let all = r#"["host-tuple", "wasm32-unknown-unknown", "x86_64-unknown-freebsd"]"#;
+    let only_wasm = r#"["wasm32-unknown-unknown"]"#;
+    let host_triple = TargetEnvironment::detect(None, CargoTargets::default())
+        .host
+        .ok_or_else(|| eyre::eyre!("no host"))?;
 
-    for (general, on_wasm, others) in [
-        ("false", "true", vec![wasm.clone()]),
-        ("true", "false", vec![freebsd.clone()]),
-        ("false", "false", vec![]),
-        ("true", "true", vec![wasm, freebsd]),
+    for (targets, general, on_wasm, expected) in [
+        (all, false, true, &[host, wasm][..]),
+        (all, true, false, &[host, freebsd]),
+        (all, false, false, &[host]),
+        (all, true, true, &[host, wasm, freebsd]),
+        // The host does not have to be listed for a command that runs there anyway.
+        (only_wasm, false, true, &[host, wasm]),
+        (only_wasm, true, true, &[wasm]),
+        // Without any target left, the command runs for the host.
+        (only_wasm, true, false, &[host]),
     ] {
-        let package = package("cfg(windows)", &config(general, on_wasm))?;
-        let targets: Vec<String> = rows(&package, &["matrix", "test", "--packages-only"])?
+        let package = expanding(targets, general, on_wasm)?;
+        let planned: Vec<String> = rows(&package, &["matrix", "test", "--packages-only"])?
             .into_iter()
-            .map(|(target, _)| target)
+            .map(|(target, _)| target.replace(host_triple.as_str(), host))
             .collect();
-        sim_assert_eq!(
-            targets,
-            [host.clone(), others].concat(),
-            "{general} {on_wasm}"
-        );
+        sim_assert_eq!(planned, expected, "{targets} {general} {on_wasm}");
+    }
+    Ok(())
+}
+
+/// `rustc` is only asked about the targets that a command builds, since it may not know others.
+#[test_util::test]
+fn target_that_is_not_built_may_be_unknown() -> eyre::Result<()> {
+    let package = single_crate(indoc::indoc! {r#"
+        [package]
+        name = "app"
+        version = "0.1.0"
+        edition = "2021"
+
+        [features]
+        a = []
+
+        [package.metadata.cargo-fc]
+        targets = ["not-a-real-target"]
+        [package.metadata.cargo-fc.subcommands.build]
+        expand_targets = false
+        [package.metadata.cargo-fc.target.'cfg(windows)']
+        exclude_features = ["a"]
+        [package.metadata.cargo-fc.target.'cfg(windows)'.subcommands.check]
+        expand_targets = false
+    "#})?;
+
+    for args in [
+        &["matrix", "build"][..],
+        &["matrix", "--no-targets", "check"],
+    ] {
+        let targets = rows(&package, &[args, &["--packages-only"]].concat())?;
+        assert_eq!(targets.len(), 1, "{args:?}");
     }
     Ok(())
 }

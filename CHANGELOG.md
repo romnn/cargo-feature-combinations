@@ -79,15 +79,16 @@
   (#71).
 - A row now ends when its Cargo process exits. A process that a test or program
   left running used to keep `cargo fc` waiting (#72).
-- `cargo fc` no longer resolves and downloads the dependencies before its first
-  build. It reads only the manifests of the workspace, so `cargo fc matrix` is
-  quick in a CI job without a cache. It still calls `cargo tree` for a package
+- `cargo fc` no longer resolves and downloads the dependencies to find the
+  packages of the workspace. It reads only the manifests, so `cargo fc matrix`
+  is quick in a CI job without a cache. It still calls `cargo tree` for a package
   whose features depend on the target (#73).
 - `cargo fc +nightly …` now also reads the manifests with that toolchain, so it
   works for packages that need a nightly Cargo (#74).
 - `expand_targets` and `no_targets` in a `target.'cfg(...)'` section can now turn
-  the target on as well as off. A package whose configured targets are all off is
-  built for the default target instead of being skipped (#75).
+  a target on for a command that otherwise runs for the host alone, as well as
+  off. A package whose configured targets are all off is built for the default
+  target instead of being skipped (#75).
 - The GitHub Actions jobs in the guide now pass `--no-default-features`. Without
   it, Cargo built every row of `cargo fc matrix` with the default features on, so
   copies of these jobs need the flag as well (#67).

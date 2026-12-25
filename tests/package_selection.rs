@@ -56,7 +56,7 @@ fn cargo_fc(cwd: &Path, args: &[&str]) -> eyre::Result<Output> {
         .output()?)
 }
 
-/// The packages `cargo fc matrix` lists, sorted by name.
+/// The packages `cargo fc matrix` lists, in the order of its rows.
 fn packages(cwd: &Path, args: &[&str]) -> eyre::Result<Vec<String>> {
     let output = cargo_fc(cwd, &[&["matrix", "--packages-only"], args].concat())?;
     assert!(
@@ -65,12 +65,10 @@ fn packages(cwd: &Path, args: &[&str]) -> eyre::Result<Vec<String>> {
         String::from_utf8_lossy(&output.stderr)
     );
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)?;
-    let mut names: Vec<String> = rows
+    Ok(rows
         .iter()
         .filter_map(|row| row.get("name")?.as_str().map(String::from))
-        .collect();
-    names.sort();
-    Ok(names)
+        .collect())
 }
 
 /// The selection counts wherever it comes from, except for a wrapper alias, whose selection is
@@ -174,6 +172,36 @@ fn every_kind_of_library_is_a_lib_target() -> eyre::Result<()> {
     sim_assert_eq!(
         packages(temp.path(), &["--only-packages-with-lib-target"])?,
         ["ffi", "macros", "plain"]
+    );
+    Ok(())
+}
+
+/// Only the root of a workspace can exclude packages, also when no package is at the root.
+#[test_util::test]
+fn exclusion_in_a_member_is_reported() -> eyre::Result<()> {
+    let temp = TempDir::new()?;
+    temp.child("Cargo.toml").write_str(indoc! {r#"
+        [workspace]
+        members = ["app"]
+        resolver = "2"
+    "#})?;
+    temp.child("app/Cargo.toml").write_str(indoc! {r#"
+        [package]
+        name = "app"
+        version = "0.1.0"
+        edition = "2021"
+
+        [package.metadata.cargo-fc]
+        exclude_packages = ["other"]
+    "#})?;
+    temp.child("app/src/lib.rs").write_str("")?;
+
+    let output = cargo_fc(temp.path(), &["matrix"])?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("exclude_packages in package `app` has no effect"),
+        "{stderr}"
     );
     Ok(())
 }
