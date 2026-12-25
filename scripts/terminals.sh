@@ -11,11 +11,8 @@
 # the capture is only the feature-combination run, and every duration is printed as 0.00s.
 set -euo pipefail
 
-# Output is captured through a pipe, not a terminal, so color has to be forced. CLICOLOR_FORCE makes
-# cargo-fc color its output through a pipe, and since it lets TERM=dumb (as CI sets it) and NO_COLOR
-# win over `--color always`, both are overridden too.
-export CLICOLOR_FORCE=1 TERM=xterm-256color
-unset NO_COLOR
+# Output is captured through a pipe, not a terminal, so color has to be forced.
+export CARGO_TERM_COLOR=always
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fc="$repo/target/release/cargo-fc"

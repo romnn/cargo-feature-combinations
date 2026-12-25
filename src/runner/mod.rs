@@ -26,7 +26,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Instant;
-use termcolor::{Color, ColorChoice, ColorSpec, StandardStream};
+use termcolor::{Color, ColorSpec, StandardStream};
 
 static CYAN: LazyLock<ColorSpec> = LazyLock::new(|| color_spec(Color::Cyan, true));
 static RED: LazyLock<ColorSpec> = LazyLock::new(|| color_spec(Color::Red, true));
@@ -252,8 +252,8 @@ pub fn run_execution_plans(
         workspace_root: workspace.root,
     };
 
-    let mut stdout = StandardStream::stdout(ColorChoice::Auto);
-    let mut stderr = StandardStream::stderr(ColorChoice::Auto);
+    let mut stdout = crate::terminal::stdout();
+    let mut stderr = crate::terminal::stderr();
     let mut seen_diagnostics: HashSet<String> = HashSet::new();
 
     let steps = execution_steps(plan_set, mode);
