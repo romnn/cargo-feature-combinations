@@ -7,12 +7,10 @@ use crate::implication::{PrunedCombination, prune_with_implications};
 use crate::package::{feature_combinations, has_lib_target, listed_rows};
 use crate::plan::maximal::maximal_feature_sets;
 use crate::plan::targets::{TargetPlan, TargetPlans};
-use crate::print_warning;
 use crate::target::{EffectiveTarget, TargetSource, TargetTriple};
 use crate::toolchain::ToolchainOverride;
 use color_eyre::eyre;
 use itertools::Itertools as _;
-use std::collections::BTreeMap;
 
 /// Inputs that affect cargo-fc flag resolution while building execution plans.
 pub struct PlanBuildContext<'a> {
@@ -148,7 +146,7 @@ impl ExecutionPlanSet<'_> {
 ///
 /// An aggregated invocation that mixes the host with cross targets keeps
 /// every flag, including the host's: dropping one would silently narrow what
-/// Cargo builds.
+/// Cargo builds. So one target that needs a flag makes all others need one.
 ///
 /// `omit_host_target_flag = false` opts out, for a workspace that wants the
 /// host row to build under `target/<triple>/` like every other configured
@@ -159,9 +157,13 @@ fn inject_target_args<'t>(
     targets: impl IntoIterator<Item = &'t EffectiveTarget>,
     flags: ResolvedFlags,
 ) -> Vec<String> {
+    let targets: Vec<&EffectiveTarget> = targets.into_iter().collect();
+    let needs_flag = |target: &&EffectiveTarget| target.source.should_inject_target_arg();
+    if !targets.iter().any(needs_flag) {
+        return Vec::new();
+    }
     let triples: Vec<String> = targets
         .into_iter()
-        .filter(|target| target.source.should_inject_target_arg())
         .map(|target| target.triple.to_string())
         .collect();
     if flags.inject_host_target_flag {
@@ -196,7 +198,6 @@ pub fn build_execution_plans<'a>(
     let mut plans = Vec::with_capacity(target_plans.plans.len());
     let mut config_show_pruned = false;
     let mut config_show_target = false;
-    let mut package_status = BTreeMap::new();
 
     for target_plan in &target_plans.plans {
         let mut package_plans = Vec::with_capacity(target_plan.packages.len());
@@ -212,31 +213,19 @@ pub fn build_execution_plans<'a>(
             if excluded.contains(planned.package.name.as_str()) {
                 continue;
             }
-            let status = package_status
-                .entry(planned.package.id.repr.clone())
-                .or_insert_with(|| PackagePlanningStatus {
-                    name: planned.package.name.to_string(),
-                    ..PackagePlanningStatus::default()
-                });
-
-            let package_plan = match resolve_package_execution_plan(
+            let Some(package_plan) = resolve_package_execution_plan(
                 target_plan,
                 planned,
                 cli_flags,
                 context,
                 evaluator,
-            )? {
-                PackagePlanOutcome::Kept(package_plan) => *package_plan,
-                PackagePlanOutcome::TargetSelectionSkipped => {
-                    status.target_selection_skipped = true;
-                    continue;
-                }
-                PackagePlanOutcome::Filtered => continue,
+            )?
+            else {
+                continue;
             };
             config_show_pruned = config_show_pruned || package_plan.flags.show_pruned;
             config_show_target = config_show_target || planned.show_target;
             package_plans.push(package_plan);
-            status.kept = true;
         }
         if !package_plans.is_empty() {
             plans.push(ExecutionPlan {
@@ -245,8 +234,6 @@ pub fn build_execution_plans<'a>(
             });
         }
     }
-
-    warn_packages_skipped_by_target_selection(&package_status);
 
     let show_pruned = config_show_pruned
         && plans
@@ -269,7 +256,7 @@ fn resolve_package_execution_plan<'a>(
     cli_flags: FlagConfig,
     context: &PlanBuildContext<'_>,
     evaluator: &mut impl CfgEvaluator,
-) -> eyre::Result<PackagePlanOutcome<'a>> {
+) -> eyre::Result<Option<PackageExecutionPlan<'a>>> {
     let pkg_matched = crate::config::resolve::matching_overrides(
         &planned.config.targets,
         &target_plan.target,
@@ -292,24 +279,13 @@ fn resolve_package_execution_plan<'a>(
         },
         crate::config::resolve::ResolvePolicy {
             default_diagnostics_allowed: context.default_diagnostics_allowed,
-            // Target planning already decided which configured assignments may
-            // exist. Execution-plan resolution only lets narrower target-scoped
-            // config remove those assignments.
-            default_targets_enabled: true,
         },
     )?;
     let mut flags = resolved.flags;
     flags.inject_host_target_flag |= context.host_needs_target_flag;
 
-    let target_selection_skipped = is_configured_target_source(planned.target.source)
-        && (flags.no_targets || !resolved.targets_enabled);
-    let lib_filter_skipped =
-        flags.only_packages_with_lib_target && !has_lib_target(planned.package);
-    if target_selection_skipped {
-        return Ok(PackagePlanOutcome::TargetSelectionSkipped);
-    }
-    if lib_filter_skipped {
-        return Ok(PackagePlanOutcome::Filtered);
+    if flags.only_packages_with_lib_target && !has_lib_target(planned.package) {
+        return Ok(None);
     }
 
     let packages_only = context.matrix && flags.packages_only;
@@ -359,7 +335,7 @@ fn resolve_package_execution_plan<'a>(
         }
     };
 
-    Ok(PackagePlanOutcome::Kept(Box::new(PackageExecutionPlan {
+    Ok(Some(PackageExecutionPlan {
         package: planned.package,
         target: planned.target.clone(),
         combinations,
@@ -369,40 +345,7 @@ fn resolve_package_execution_plan<'a>(
         driver: resolved.driver,
         env: resolved.env,
         ignored_diagnostics_config: resolved.ignored_diagnostics_config,
-    })))
-}
-
-#[derive(Default)]
-struct PackagePlanningStatus {
-    name: String,
-    kept: bool,
-    target_selection_skipped: bool,
-}
-
-enum PackagePlanOutcome<'a> {
-    /// Boxed to keep the outcome small: a resolved plan dwarfs the two skip
-    /// variants, which carry nothing.
-    Kept(Box<PackageExecutionPlan<'a>>),
-    TargetSelectionSkipped,
-    Filtered,
-}
-
-fn warn_packages_skipped_by_target_selection(status: &BTreeMap<String, PackagePlanningStatus>) {
-    for entry in status.values() {
-        if entry.target_selection_skipped && !entry.kept {
-            print_warning!(
-                "not running package `{}` because target-scoped `no_targets` or `subcommands.<name>.expand_targets = false` disabled all configured target assignments",
-                entry.name
-            );
-        }
-    }
-}
-
-fn is_configured_target_source(source: TargetSource) -> bool {
-    matches!(
-        source,
-        TargetSource::WorkspaceConfig | TargetSource::PackageConfig
-    )
+    }))
 }
 
 #[cfg(test)]
@@ -458,49 +401,6 @@ mod test {
     }
 
     #[test_util::test]
-    fn target_scoped_no_targets_skips_configured_assignments() -> eyre::Result<()> {
-        let package = package("a")?;
-        let config = crate::config::Config::default();
-        let ws_override = WorkspaceTargetOverride {
-            settings: ScopeConfig {
-                flags: FlagConfig {
-                    no_targets: Some(true),
-                    ..FlagConfig::default()
-                },
-                ..ScopeConfig::default()
-            },
-            ..WorkspaceTargetOverride::default()
-        };
-        let target_plans = TargetPlans {
-            plans: vec![TargetPlan {
-                target: TargetTriple::from("configured-target"),
-                ws_matched: vec![("cfg(any())".to_string(), &ws_override)],
-                packages: vec![PlannedPackage {
-                    package: &package,
-                    config: &config,
-                    target: effective_target("configured-target"),
-                    show_target: true,
-                }],
-            }],
-            base_exclude: std::collections::HashSet::new(),
-            contains_configured_assignments: true,
-        };
-        let mut evaluator = StubEval;
-
-        let workspace_config = crate::config::WorkspaceConfig::default();
-        let context = test_context(&workspace_config);
-        let plan_set = build_execution_plans(
-            &target_plans,
-            FlagConfig::default(),
-            &context,
-            &mut evaluator,
-        )?;
-
-        assert!(plan_set.plans.is_empty());
-        Ok(())
-    }
-
-    #[test_util::test]
     fn target_scoped_lib_filter_false_can_reinclude_package() -> eyre::Result<()> {
         let mut package = package("bin-only")?;
         package.targets.clear();
@@ -540,7 +440,7 @@ mod test {
                 }],
             }],
             base_exclude: std::collections::HashSet::new(),
-            contains_configured_assignments: true,
+            ignores_configured_targets: false,
         };
 
         let workspace_config = crate::config::WorkspaceConfig::default();
@@ -577,7 +477,7 @@ mod test {
                 }],
             }],
             base_exclude: std::collections::HashSet::from(["drop".to_string()]),
-            contains_configured_assignments: true,
+            ignores_configured_targets: false,
         };
 
         let workspace_config = crate::config::WorkspaceConfig::default();
@@ -622,7 +522,7 @@ mod test {
                 }],
             }],
             base_exclude: std::collections::HashSet::new(),
-            contains_configured_assignments: false,
+            ignores_configured_targets: false,
         };
 
         let mut evaluator = StubEval;
@@ -718,7 +618,7 @@ mod test {
                         .collect(),
                 }],
                 base_exclude: std::collections::HashSet::new(),
-                contains_configured_assignments: false,
+                ignores_configured_targets: false,
             };
             let plan_set = build_execution_plans(
                 &target_plans,
@@ -784,11 +684,18 @@ mod test {
     #[test_util::test]
     fn aggregated_group_keeps_the_host_flag_alongside_cross_targets() {
         let plan_set = plan_set_with_host(Some("host"));
+        // The host of a command that is expanded only for other targets.
+        let default = EffectiveTarget {
+            triple: TargetTriple::from("host"),
+            source: TargetSource::Host,
+        };
 
-        sim_assert_eq!(
-            plan_set.inject_target_args([&configured("host"), &configured("wasm")], flags(None)),
-            vec!["host".to_string(), "wasm".to_string()]
-        );
+        for host in [configured("host"), default] {
+            sim_assert_eq!(
+                plan_set.inject_target_args([&host, &configured("wasm")], flags(None)),
+                vec!["host".to_string(), "wasm".to_string()]
+            );
+        }
     }
 
     #[test_util::test]

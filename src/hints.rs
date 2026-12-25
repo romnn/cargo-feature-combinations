@@ -1,58 +1,25 @@
 //! User-facing hints and warnings that explain mode fallbacks or ignored input.
 
-use crate::cli::{self, Command, Options};
-use crate::config;
+use crate::cli::{self, Options};
 use crate::plan;
 use crate::{print_note, print_warning, ws_metadata_section};
 use itertools::Itertools;
 
 /// Warn once when configured targets were skipped only because of the built-in
 /// unknown-command default.
-///
-/// `matrix` is not a forwarded cargo command: it always uses configured target
-/// planning.
 pub(crate) fn warn_if_configured_targets_ignored(
-    options: &Options,
     raw_token: Option<&str>,
     resolved_token: Option<&str>,
-    ws_config: &config::WorkspaceConfig,
     ws_key: &str,
-    selected: &[plan::targets::SelectedPackage<'_>],
+    target_plans: &plan::targets::TargetPlans<'_>,
 ) {
-    // `--no-targets` deliberately ignores configured target lists and falls back
-    // to Cargo's default single target, so it should not also warn.
-    if options.flags.no_targets == Some(true) {
-        return;
-    }
-
-    if selected
-        .iter()
-        .any(|package| !package.ignore_configured_targets)
-    {
-        return;
-    }
-
-    // `matrix` is not a forwarded cargo command: it always uses configured
-    // target planning.
-    if matches!(options.command, Some(Command::FeatureMatrix { .. })) {
-        return;
-    }
-
-    let has_implicitly_skipped_configured_targets = selected.iter().any(|package| {
-        !package.target_decision_explicit
-            && (target_patch_configures_non_empty_list(ws_config.base.settings.targets.as_ref())
-                || target_patch_configures_non_empty_list(
-                    package.config.base.settings.targets.as_ref(),
-                ))
-    });
-    let warning_token = raw_token.or(resolved_token);
     // The command that runs decides, so an alias that shadows a quiet command
     // such as `rm` still gets the hint.
     if cli::known_quiet_cargo_subcommand(resolved_token.or(raw_token)) {
         return;
     }
-    if has_implicitly_skipped_configured_targets
-        && let Some(token) = warning_token.filter(|t| !t.is_empty())
+    if target_plans.ignores_configured_targets
+        && let Some(token) = raw_token.or(resolved_token).filter(|t| !t.is_empty())
     {
         print_warning!(
             "not passing configured targets to cargo command `{token}` because it has no targets capability"
@@ -62,17 +29,6 @@ pub(crate) fn warn_if_configured_targets_ignored(
             ws_metadata_section(ws_key),
         );
     }
-}
-
-fn target_patch_configures_non_empty_list(patch: Option<&config::patch::TargetListPatch>) -> bool {
-    patch.is_some_and(|patch| {
-        // A non-empty override or any added targets means this configures
-        // targets that a no-expand command could skip.
-        patch
-            .override_value()
-            .is_some_and(|targets| !targets.is_empty())
-            || !patch.add_values().is_empty()
-    })
 }
 
 pub(crate) fn warn_ignored_diagnostics_config(

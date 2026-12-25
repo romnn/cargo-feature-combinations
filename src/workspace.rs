@@ -2,10 +2,7 @@
 
 use crate::config::{Config, WorkspaceConfig, validate_workspace_metadata};
 use crate::print_warning;
-use crate::{
-    DEFAULT_METADATA_KEY, METADATA_KEYS, find_metadata_value, pkg_metadata_section,
-    ws_metadata_section,
-};
+use crate::{METADATA_KEYS, find_metadata_value, pkg_metadata_section, ws_metadata_section};
 use color_eyre::eyre::{self, WrapErr};
 use std::collections::HashSet;
 
@@ -72,7 +69,11 @@ impl Workspace for cargo_metadata::Metadata {
 
     fn candidate_packages_for_fc(&self) -> eyre::Result<Vec<&cargo_metadata::Package>> {
         warn_workspace_metadata_misuse(self);
-        Ok(self.workspace_packages())
+        // Cargo lists the packages in the order of the workspace's members when it
+        // leaves out dependencies, which for a glob depends on their folders.
+        let mut packages = self.workspace_packages();
+        packages.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(packages)
     }
 
     fn base_workspace_exclude_packages(&self) -> eyre::Result<HashSet<String>> {
@@ -99,15 +100,11 @@ impl Workspace for cargo_metadata::Metadata {
 /// Warnings are intentionally side effects of candidate discovery so they fire
 /// once per invocation regardless of how many targets are later planned.
 fn warn_workspace_metadata_misuse(metadata: &cargo_metadata::Metadata) {
-    let Some(root_package) = metadata.root_package() else {
-        return;
-    };
-
-    let root_key =
-        find_metadata_value(&root_package.metadata).map_or(DEFAULT_METADATA_KEY, |(_, key)| key);
+    let root_package = metadata.root_package();
 
     // Root-package exclude_packages is deprecated in favor of workspace metadata.
-    if let Some((value, _key)) = find_metadata_value(&root_package.metadata)
+    if let Some(root_package) = root_package
+        && let Some((value, root_key)) = find_metadata_value(&root_package.metadata)
         && let Ok(config) = serde_json::from_value::<Config>(value.clone())
         && config
             .base
@@ -123,9 +120,8 @@ fn warn_workspace_metadata_misuse(metadata: &cargo_metadata::Metadata) {
         );
     }
 
-    let root_id = &root_package.id;
     for package in &metadata.packages {
-        if &package.id == root_id {
+        if root_package.is_some_and(|root_package| root_package.id == package.id) {
             continue;
         }
 

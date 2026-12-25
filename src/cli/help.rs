@@ -310,8 +310,8 @@ const MATRIX_HELP_TEXT: &str = indoc! {r#"
         --only-packages-with-lib-target
                                 Only consider packages with a library target
         --frozen, --locked, --offline
-                                Constrain the `cargo metadata` invocation the
-                                matrix is built from
+                                Constrain the `cargo tree` calls the matrix is
+                                built from
 
     OUTPUT:
         A JSON array with one object per row:

@@ -99,5 +99,17 @@ expand_targets = false
 
 `expand_targets` is a per-subcommand capability — it only appears in `subcommands.<cmd>` tables.
 
+A target section can decide for its target alone. With wasm in `targets`, this runs the tests on the host and on wasm, whatever else the list holds:
+
+```toml
+[workspace.metadata.cargo-fc.subcommands.test]
+expand_targets = false
+
+[workspace.metadata.cargo-fc.target.'cfg(target_arch = "wasm32")'.subcommands.test]
+expand_targets = true
+```
+
+The first setting makes `test` ignore the list and run for the host, or whichever target Cargo itself is configured for. The second one adds wasm.
+
 > [!NOTE]
 > **Scope note.** Feature sets are per package, so the feature-matrix keys are only accepted in **package**-scope subcommand tables. Workspace-scope subcommand tables (`[workspace.metadata.cargo-fc.subcommands.<command>]`) accept the `targets` capability, `expand_targets`, `driver`, `env`, and `cargo fc` flags.

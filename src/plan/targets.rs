@@ -8,15 +8,16 @@
 //!
 //! Target *selection* (this module) is kept separate from target-specific
 //! *config resolution* ([`crate::config::resolve`]): target lists choose the
-//! outer axis; `target.'cfg(...)'` overrides shape the effective feature matrix
-//! for one already-selected target.
+//! outer axis, from which `target.'cfg(...)'` overrides can remove a target or
+//! add one that the command leaves out in general. Everything else in an
+//! override shapes the feature matrix of one already-selected target.
 
 use crate::cfg_eval::CfgEvaluator;
-use crate::config::resolve::TargetListResolution;
-use crate::config::{Chain, Config, WorkspaceConfig, WorkspaceTargetOverride};
+use crate::config::resolve::{TargetExpansionDecision, TargetListResolution, matching_overrides};
+use crate::config::{Chain, Config, FlagConfig, WorkspaceConfig, WorkspaceTargetOverride};
 use crate::target::{EffectiveTarget, TargetEnvironment, TargetSource, TargetTriple};
 use crate::{print_note, print_warning};
-use color_eyre::eyre::{self, WrapErr as _};
+use color_eyre::eyre::{self, OptionExt as _, WrapErr as _};
 use std::collections::HashSet;
 
 /// A package selected for processing together with its cached base config.
@@ -29,16 +30,6 @@ pub struct SelectedPackage<'a> {
     pub package: &'a cargo_metadata::Package,
     /// The cached base cargo-fc config for this package.
     pub config: &'a Config,
-    /// Whether configured target lists should be ignored for this package
-    /// when expanding the target axis ([`TargetExpansion::Configured`]).
-    ///
-    /// An explicit CLI `--target` does not consult this: the package-level
-    /// `targets` capability filter applies regardless, and only the `force`
-    /// carried by [`TargetExpansion::Explicit`] lifts it.
-    pub ignore_configured_targets: bool,
-    /// Whether the target-selection decision came from an explicit cargo-fc
-    /// flag or subcommand override rather than the built-in command default.
-    pub target_decision_explicit: bool,
 }
 
 /// A package assigned to one concrete target.
@@ -72,18 +63,14 @@ pub struct TargetPlans<'a> {
     /// The workspace base exclude set (workspace + deprecated root
     /// `exclude_packages`), threaded to execution for command-aware resolution.
     pub base_exclude: HashSet<String>,
-    /// Whether target selection was influenced by configured target metadata
-    /// or an explicit `--target` (anything other than the implicit
-    /// host/`CARGO_BUILD_TARGET` single-target fallback).
-    ///
-    /// Includes the package `targets = []` opt-out, even if the resulting
-    /// concrete source is `Host`/`CargoBuildTargetEnv`. Execution-plan output
-    /// display is decided from surviving [`PlannedPackage::show_target`]
-    /// values, after package-target filters run.
-    pub contains_configured_assignments: bool,
+    /// Whether a package has configured targets that are all left out because the
+    /// command is not known to take a `--target` flag, and not by a setting.
+    pub ignores_configured_targets: bool,
 }
 
 /// One assignment per target Cargo builds for without a `--target` flag.
+///
+/// A run without the flag builds all of them, so each of several names its target to Cargo.
 fn fallback_assignments(
     env: &TargetEnvironment,
     show_target: bool,
@@ -104,22 +91,21 @@ fn fallback_assignments(
         .collect())
 }
 
-/// The assignment for a command that takes no `--target` flag.
+/// The only assignment of a package for which the command passes no `--target` flag.
 ///
 /// Of several targets, all of which Cargo then builds at once, the plan follows
 /// the first.
-fn single_fallback_assignment(
-    env: &TargetEnvironment,
-) -> eyre::Result<Vec<PackageTargetAssignment>> {
-    Ok(env
+/// Next to another assignment, this run could build the target of that one as well.
+fn single_fallback_assignment(env: &TargetEnvironment) -> eyre::Result<PackageTargetAssignment> {
+    let target = env
         .default_targets()?
         .into_iter()
-        .take(1)
-        .map(|target| PackageTargetAssignment {
-            target,
-            show_target: false,
-        })
-        .collect())
+        .next()
+        .ok_or_eyre("no default target")?;
+    Ok(PackageTargetAssignment {
+        target,
+        show_target: false,
+    })
 }
 
 /// Per-package resolved effective target list.
@@ -127,6 +113,8 @@ struct PackageTargets<'a> {
     package: &'a cargo_metadata::Package,
     config: &'a Config,
     targets: Vec<PackageTargetAssignment>,
+    /// See [`TargetPlans::ignores_configured_targets`].
+    ignores_configured_targets: bool,
 }
 
 /// One selected target for one package before workspace exclusions run.
@@ -144,6 +132,9 @@ struct TargetsChainContext<'a> {
     workspace: &'a WorkspaceConfig,
     raw_command: Option<&'a str>,
     resolved_command: Option<&'a str>,
+    cli_flags: FlagConfig,
+    /// Whether the command takes a `--target` flag, unless its settings say otherwise.
+    expands_by_default: bool,
 }
 
 impl TargetsChainContext<'_> {
@@ -161,44 +152,130 @@ impl TargetsChainContext<'_> {
         )
         .targets_list(env)
     }
+
+    /// Whether the command builds the configured targets of a package, by the
+    /// settings outside of target sections.
+    fn expansion(&self, config: &Config) -> eyre::Result<TargetExpansionDecision> {
+        Chain::base(
+            self.workspace,
+            Some(config),
+            self.raw_command,
+            self.resolved_command,
+        )
+        .target_expansion(self.cli_flags, self.expands_by_default)
+    }
+
+    /// Whether the command builds `target` for a package, by all settings that apply there.
+    fn expansion_for(
+        &self,
+        config: &Config,
+        target: &TargetTriple,
+        evaluator: &mut impl CfgEvaluator,
+    ) -> eyre::Result<TargetExpansionDecision> {
+        let ws_matched = matching_workspace_overrides(self.workspace, target, evaluator)?;
+        let pkg_matched = matching_overrides(&config.targets, target, evaluator)?;
+        Chain::full(
+            self.workspace,
+            &ws_matched,
+            config,
+            pkg_matched,
+            self.raw_command,
+            self.resolved_command,
+        )
+        .target_expansion(self.cli_flags, self.expands_by_default)
+    }
 }
 
-/// Resolve one selected package's effective target list through the
-/// command-aware `targets` chain. CLI `--target` is a global override handled by
-/// the caller.
-fn package_target_list(
-    selected: &SelectedPackage<'_>,
+fn matching_workspace_overrides<'a>(
+    workspace: &'a WorkspaceConfig,
+    target: &TargetTriple,
+    evaluator: &mut impl CfgEvaluator,
+) -> eyre::Result<Vec<(String, &'a WorkspaceTargetOverride)>> {
+    Ok(matching_overrides(&workspace.targets, target, evaluator)?
+        .into_iter()
+        .map(|(expr, ov)| (expr.to_string(), ov))
+        .collect())
+}
+
+/// Resolve the targets the command builds one selected package for. CLI
+/// `--target` is a global override handled by the caller.
+///
+/// In general, the command either builds every configured target, or runs as it
+/// would without them, for the targets Cargo builds by default.
+/// A target section can then remove a target or add one.
+///
+/// No run may build the target of another assignment.
+/// So the default targets get an assignment each wherever the command passes
+/// `--target` for a target of the package.
+/// Elsewhere they share the one run of the package, which cannot be split.
+fn configured_targets<'a>(
+    selected: &SelectedPackage<'a>,
     chain: TargetsChainContext<'_>,
     env: &TargetEnvironment,
-) -> eyre::Result<Vec<PackageTargetAssignment>> {
-    if selected.ignore_configured_targets {
-        return single_fallback_assignment(env);
-    }
-
+    evaluator: &mut impl CfgEvaluator,
+) -> eyre::Result<PackageTargets<'a>> {
     let resolution = chain.targets_list(Some(selected.config), env)?;
-
-    if resolution.targets.is_empty() {
-        // No configured targets, or a `targets` patch reduced the list to empty
-        // (e.g. an explicit `targets = []` opt-out): fall back to the targets
-        // Cargo builds for. `show_target` is `patched` — true when any configured
-        // `targets` patch applied — so the fallback is attributed as configured
-        // rather than as the implicit host default.
-        return fallback_assignments(env, resolution.patched);
-    }
-
     let source = if resolution.package_touched {
         TargetSource::PackageConfig
     } else {
         TargetSource::WorkspaceConfig
     };
-    Ok(resolution
+    let general = chain.expansion(selected.config)?;
+    // Matching a section asks `rustc` about the target, which it may not even know
+    // when the command never builds it.
+    let sections_decide = chain
+        .workspace
         .targets
+        .values()
+        .chain(selected.config.targets.values())
+        .any(|section| section.decides_expansion(chain.raw_command, chain.resolved_command));
+    let mut configured = Vec::new();
+    let mut ignores_configured_targets = false;
+    for triple in resolution.targets {
+        let decision = if sections_decide {
+            chain.expansion_for(selected.config, &triple, evaluator)?
+        } else {
+            general
+        };
+        if decision.enabled {
+            configured.push(PackageTargetAssignment {
+                target: EffectiveTarget { triple, source },
+                show_target: true,
+            });
+        } else {
+            ignores_configured_targets |= !decision.explicit;
+        }
+    }
+    ignores_configured_targets &= configured.is_empty();
+
+    let defaults = match (general.enabled, configured.is_empty()) {
+        // The command runs for its configured targets alone.
+        (true, false) => Vec::new(),
+        // The command passes `--target` for no target of the package.
+        (false, true) => vec![single_fallback_assignment(env)?],
+        // No configured targets, or none left.
+        // `show_target` is `patched` — true when any configured `targets` patch
+        // applied, such as an explicit `targets = []` opt-out — so the fallback is
+        // attributed as configured rather than as the implicit host default.
+        (true, true) => fallback_assignments(env, resolution.patched)?,
+        // A target section adds its target to a command that ignores the list in general.
+        (false, false) => fallback_assignments(env, false)?,
+    };
+    let is_configured = |default: &PackageTargetAssignment| {
+        let mut triples = configured.iter().map(|planned| &planned.target.triple);
+        triples.any(|triple| triple == &default.target.triple)
+    };
+    let mut targets: Vec<PackageTargetAssignment> = defaults
         .into_iter()
-        .map(|triple| PackageTargetAssignment {
-            target: EffectiveTarget { triple, source },
-            show_target: true,
-        })
-        .collect())
+        .filter(|default| !is_configured(default))
+        .collect();
+    targets.extend(configured);
+    Ok(PackageTargets {
+        package: selected.package,
+        config: selected.config,
+        targets,
+        ignores_configured_targets,
+    })
 }
 
 /// Render a package's configured `targets` list the way it appears in the
@@ -311,6 +388,7 @@ fn cli_package_targets<'a>(
             package: s.package,
             config: s.config,
             targets: vec![cli_assignment.clone()],
+            ignores_configured_targets: false,
         });
     }
     if skipped_any {
@@ -319,38 +397,6 @@ fn cli_package_targets<'a>(
         );
     }
     Ok(out)
-}
-
-fn configured_package_targets<'a>(
-    selected: &[SelectedPackage<'a>],
-    chain: TargetsChainContext<'_>,
-    env: &TargetEnvironment,
-) -> eyre::Result<Vec<PackageTargets<'a>>> {
-    let mut out = Vec::with_capacity(selected.len());
-    for s in selected {
-        let targets = package_target_list(s, chain, env)?;
-        out.push(PackageTargets {
-            package: s.package,
-            config: s.config,
-            targets,
-        });
-    }
-    Ok(out)
-}
-
-fn fallback_package_targets<'a>(
-    selected: &[SelectedPackage<'a>],
-    env: &TargetEnvironment,
-) -> eyre::Result<Vec<PackageTargets<'a>>> {
-    let targets = single_fallback_assignment(env)?;
-    Ok(selected
-        .iter()
-        .map(|s| PackageTargets {
-            package: s.package,
-            config: s.config,
-            targets: targets.clone(),
-        })
-        .collect())
 }
 
 fn target_order(
@@ -387,8 +433,8 @@ fn target_order(
 /// How one invocation expands the outer target axis.
 #[derive(Clone, Copy, Default)]
 pub enum TargetExpansion<'a> {
-    /// Expand configured workspace/package target lists (the default when a
-    /// command may inject `--target`).
+    /// Expand configured workspace/package target lists, for a command that takes
+    /// a `--target` flag unless its settings say otherwise.
     #[default]
     Configured,
     /// An explicit `--target <triple>` overrides workspace-level target
@@ -403,9 +449,9 @@ pub enum TargetExpansion<'a> {
         /// each overridden constraint.
         force: bool,
     },
-    /// Expansion is denied: every package follows the first target Cargo builds
-    /// for by default.
-    Denied,
+    /// Expand configured target lists only where an `expand_targets` setting says
+    /// that the command takes a `--target` flag.
+    OptIn,
 }
 
 /// Per-invocation target-planning parameters: how the outer target axis is
@@ -419,13 +465,17 @@ pub struct TargetPlanRequest<'a> {
     pub raw_command: Option<&'a str>,
     /// Alias-resolved cargo subcommand token.
     pub resolved_command: Option<&'a str>,
+    /// Flags from the command line.
+    pub cli_flags: FlagConfig,
 }
 
 /// Build the target plans for an invocation.
 ///
-/// When `request.expansion` is [`TargetExpansion::Denied`], configured
-/// workspace/package target lists are ignored and planning follows the first
-/// target Cargo builds for by default.
+/// Each configured target is kept or dropped by the settings that apply to it.
+/// A package also gets the targets Cargo builds for by default when the command
+/// is not expanded in general, or when no configured target is left.
+/// Several of them get a row each, unless the command passes `--target` for no
+/// target of the package: it then runs once, and the plan follows the first.
 /// Workspace target overrides (`exclude_packages` patches) still apply to every
 /// concrete target, including single-target invocations.
 ///
@@ -458,7 +508,7 @@ pub fn build_target_plans<'a>(
         return Ok(TargetPlans {
             plans: Vec::new(),
             base_exclude: base_exclude.clone(),
-            contains_configured_assignments: false,
+            ignores_configured_targets: false,
         });
     }
 
@@ -466,12 +516,10 @@ pub fn build_target_plans<'a>(
         workspace: workspace_config,
         raw_command: request.raw_command,
         resolved_command: request.resolved_command,
+        cli_flags: request.cli_flags,
+        expands_by_default: matches!(request.expansion, TargetExpansion::Configured),
     };
-    let workspace_targets = if matches!(request.expansion, TargetExpansion::Configured) {
-        chain.targets_list(None, env)?.targets
-    } else {
-        Vec::new()
-    };
+    let mut workspace_targets = Vec::new();
     let package_targets = match request.expansion {
         // Explicit `--target` replaces workspace lists, but package-level
         // `targets` config still filters which packages run unless the CLI
@@ -479,15 +527,32 @@ pub fn build_target_plans<'a>(
         TargetExpansion::Explicit { triple, force } => {
             cli_package_targets(selected, triple, force, chain, env)?
         }
-        TargetExpansion::Configured => configured_package_targets(selected, chain, env)?,
-        // Capability denied: ignore configured lists, use one default target for
-        // every package.
-        TargetExpansion::Denied => fallback_package_targets(selected, env)?,
+        // No setting can bring back what the command line turns off.
+        TargetExpansion::Configured | TargetExpansion::OptIn
+            if request.cli_flags.no_targets == Some(true) =>
+        {
+            let default = single_fallback_assignment(env)?;
+            selected
+                .iter()
+                .map(|s| PackageTargets {
+                    package: s.package,
+                    config: s.config,
+                    targets: vec![default.clone()],
+                    ignores_configured_targets: false,
+                })
+                .collect()
+        }
+        TargetExpansion::Configured | TargetExpansion::OptIn => {
+            workspace_targets = chain.targets_list(None, env)?.targets;
+            selected
+                .iter()
+                .map(|s| configured_targets(s, chain, env, evaluator))
+                .collect::<eyre::Result<Vec<_>>>()?
+        }
     };
-    let contains_configured_assignments = package_targets
+    let ignores_configured_targets = package_targets
         .iter()
-        .flat_map(|pt| &pt.targets)
-        .any(|assignment| assignment.show_target);
+        .any(|package| package.ignores_configured_targets);
 
     // Build the global target order: workspace target order first, then
     // package-only targets in selected-package order, then the fallback target
@@ -500,14 +565,7 @@ pub fn build_target_plans<'a>(
     // `remove` can re-include a package excluded by a broader scope.
     let mut plans = Vec::new();
     for triple in &order {
-        let ws_matched = crate::config::resolve::matching_overrides(
-            &workspace_config.targets,
-            triple,
-            evaluator,
-        )?
-        .into_iter()
-        .map(|(expr, ov)| (expr.to_string(), ov))
-        .collect();
+        let ws_matched = matching_workspace_overrides(workspace_config, triple, evaluator)?;
         let mut packages = Vec::new();
         for pt in &package_targets {
             if let Some(assignment) = pt
@@ -535,13 +593,15 @@ pub fn build_target_plans<'a>(
     Ok(TargetPlans {
         plans,
         base_exclude: base_exclude.clone(),
-        contains_configured_assignments,
+        ignores_configured_targets,
     })
 }
 
 #[cfg(test)]
 mod test {
-    use super::{SelectedPackage, TargetExpansion, TargetPlanRequest, build_target_plans};
+    use super::{
+        SelectedPackage, TargetExpansion, TargetPlanRequest, TargetPlans, build_target_plans,
+    };
     use crate::cfg_eval::CfgEvaluator;
     use crate::config::patch::{StringSetPatch, TargetListPatch};
     use crate::config::{
@@ -627,12 +687,7 @@ mod test {
         package: &'a cargo_metadata::Package,
         config: &'a Config,
     ) -> SelectedPackage<'a> {
-        SelectedPackage {
-            package,
-            config,
-            ignore_configured_targets: false,
-            target_decision_explicit: false,
-        }
+        SelectedPackage { package, config }
     }
 
     fn triples(plan_targets: &[&super::TargetPlan<'_>]) -> Vec<String> {
@@ -647,6 +702,11 @@ mod test {
         resolved: Option<&str>,
     ) -> eyre::Result<HashSet<String>> {
         Chain::workspace(ws, &plan.ws_matched, raw, resolved).exclude_packages(base)
+    }
+
+    fn shows_target(plans: &TargetPlans<'_>) -> bool {
+        let mut packages = plans.plans.iter().flat_map(|plan| &plan.packages);
+        packages.any(|package| package.show_target)
     }
 
     #[test_util::test]
@@ -673,7 +733,7 @@ mod test {
         )?;
 
         assert!(plans.plans.is_empty());
-        assert!(!plans.contains_configured_assignments);
+        assert!(!shows_target(&plans));
         Ok(())
     }
 
@@ -695,7 +755,7 @@ mod test {
             &mut eval,
         )?;
 
-        assert!(!plans.contains_configured_assignments);
+        assert!(!shows_target(&plans));
         assert_eq!(plans.plans.len(), 1);
         let plan = &plans.plans[0];
         assert_eq!(plan.target.as_str(), "host-triple");
@@ -722,7 +782,7 @@ mod test {
             &mut eval,
         )?;
 
-        assert!(plans.contains_configured_assignments);
+        assert!(shows_target(&plans));
         assert_eq!(
             triples(&plans.plans.iter().collect::<Vec<_>>()),
             vec!["linux".to_string(), "windows".to_string()]
@@ -1030,7 +1090,7 @@ mod test {
         // Opt-out package uses the host fallback, not the workspace list. But
         // because a configured list exists in the workspace, the host target
         // plan is still produced for this package only.
-        assert!(plans.contains_configured_assignments);
+        assert!(shows_target(&plans));
         // The workspace `linux` target has no participating package (the only
         // package opted out), so it is dropped.
         assert_eq!(
@@ -1060,7 +1120,7 @@ mod test {
             &mut eval,
         )?;
 
-        assert!(plans.contains_configured_assignments);
+        assert!(shows_target(&plans));
         assert_eq!(
             triples(&plans.plans.iter().collect::<Vec<_>>()),
             vec!["host-triple".to_string()]
@@ -1093,7 +1153,7 @@ mod test {
             &mut eval,
         )?;
 
-        assert!(plans.contains_configured_assignments);
+        assert!(shows_target(&plans));
         assert_eq!(
             triples(&plans.plans.iter().collect::<Vec<_>>()),
             vec!["aarch64-apple-darwin".to_string()]
@@ -1358,18 +1418,12 @@ mod test {
 
     #[test_util::test]
     fn explicit_cli_target_filter_ignores_config_scoped_no_targets() -> eyre::Result<()> {
-        // `ignore_configured_targets` models a config-scoped `no_targets` (or
-        // a command without the targets capability). Neither lifts the package
-        // capability filter — only the CLI `--no-targets` flag does, via
-        // `force`.
+        // A config-scoped `no_targets` does not lift the package capability
+        // filter — only the CLI `--no-targets` flag does, via `force`.
         let pkg = package("a")?;
-        let cfg = config_with_targets(Some(&[]));
-        let selected = vec![SelectedPackage {
-            package: &pkg,
-            config: &cfg,
-            ignore_configured_targets: true,
-            target_decision_explicit: true,
-        }];
+        let mut cfg = config_with_targets(Some(&[]));
+        cfg.base.settings.flags.no_targets = Some(true);
+        let selected = vec![selected(&pkg, &cfg)];
         let ws = workspace_targets(&["linux", "windows"]);
         let env = TargetEnvironment::with_host("host-triple");
         let mut eval = StubEval::default();
@@ -1524,6 +1578,7 @@ mod test {
                 },
                 raw_command: Some("test"),
                 resolved_command: Some("test"),
+                ..Default::default()
             },
             &env,
             &mut eval,
@@ -1542,6 +1597,7 @@ mod test {
                 },
                 raw_command: Some("build"),
                 resolved_command: Some("build"),
+                ..Default::default()
             },
             &env,
             &mut eval,
@@ -1627,14 +1683,14 @@ mod test {
             &ws,
             &HashSet::new(),
             TargetPlanRequest {
-                expansion: TargetExpansion::Denied,
+                expansion: TargetExpansion::OptIn,
                 ..Default::default()
             },
             &env,
             &mut eval,
         )?;
 
-        assert!(!plans.contains_configured_assignments);
+        assert!(!shows_target(&plans));
         assert_eq!(
             triples(&plans.plans.iter().collect::<Vec<_>>()),
             vec!["host-triple".to_string()]
@@ -1647,12 +1703,7 @@ mod test {
     fn ignored_configured_targets_do_not_mark_target_display() -> eyre::Result<()> {
         let pkg = package("a")?;
         let cfg = Config::default();
-        let selected = vec![SelectedPackage {
-            package: &pkg,
-            config: &cfg,
-            ignore_configured_targets: true,
-            target_decision_explicit: true,
-        }];
+        let selected = vec![selected(&pkg, &cfg)];
         let ws = workspace_targets(&["linux", "windows"]);
         let env = TargetEnvironment::with_host("host-triple");
         let mut eval = StubEval::default();
@@ -1661,12 +1712,18 @@ mod test {
             &selected,
             &ws,
             &HashSet::new(),
-            TargetPlanRequest::default(),
+            TargetPlanRequest {
+                cli_flags: FlagConfig {
+                    no_targets: Some(true),
+                    ..FlagConfig::default()
+                },
+                ..Default::default()
+            },
             &env,
             &mut eval,
         )?;
 
-        assert!(!plans.contains_configured_assignments);
+        assert!(!shows_target(&plans));
         assert_eq!(
             triples(&plans.plans.iter().collect::<Vec<_>>()),
             vec!["host-triple".to_string()]
@@ -1693,7 +1750,7 @@ mod test {
             &mut eval,
         )?;
 
-        assert!(!plans.contains_configured_assignments);
+        assert!(!shows_target(&plans));
         assert_eq!(plans.plans[0].target.as_str(), "aarch64-unknown-linux-gnu");
         assert_eq!(
             plans.plans[0].packages[0].target.source,
@@ -1707,15 +1764,18 @@ mod test {
     fn several_targets_from_cargo_config_get_a_row_each() -> eyre::Result<()> {
         let pkg = package("a")?;
         let cfg = Config::default();
-        let mut selected = vec![selected(&pkg, &cfg)];
+        let selected = vec![selected(&pkg, &cfg)];
         let ws = WorkspaceConfig::default();
         let env = cargo_env("host", &["host-tuple", "wasm"], false);
-        let plan = |selected: &[SelectedPackage<'_>]| -> eyre::Result<Vec<_>> {
+        let plan = |expansion: TargetExpansion<'_>| -> eyre::Result<Vec<_>> {
             let plans = build_target_plans(
-                selected,
+                &selected,
                 &ws,
                 &HashSet::new(),
-                TargetPlanRequest::default(),
+                TargetPlanRequest {
+                    expansion,
+                    ..Default::default()
+                },
                 &env,
                 &mut StubEval::default(),
             )?;
@@ -1727,17 +1787,46 @@ mod test {
         };
 
         assert_eq!(
-            plan(&selected)?,
+            plan(TargetExpansion::Configured)?,
             [
                 ("host".to_string(), TargetSource::CargoConfigList),
                 ("wasm".to_string(), TargetSource::CargoConfigList),
             ]
         );
         // A command without a `--target` flag cannot be split.
-        selected[0].ignore_configured_targets = true;
         assert_eq!(
-            plan(&selected)?,
+            plan(TargetExpansion::OptIn)?,
             [("host".to_string(), TargetSource::CargoConfig)]
+        );
+        Ok(())
+    }
+
+    /// A target section filters the `targets` lists of cargo-fc.
+    /// Of Cargo's own list it can leave out nothing, since Cargo builds all of it at once.
+    #[test_util::test]
+    fn target_sections_do_not_split_the_list_from_cargo_config() -> eyre::Result<()> {
+        let pkg = package("a")?;
+        let mut section = WorkspaceTargetOverride::default();
+        section.settings.flags.no_targets = Some(true);
+        let mut cfg = Config::default();
+        cfg.targets.insert("cfg(host)".to_string(), section);
+        let ws = WorkspaceConfig::default();
+        let env = cargo_env("host", &["host-tuple", "wasm"], false);
+        let mut eval = StubEval::default();
+        eval.matches.insert("cfg(host)".to_string());
+
+        let plans = build_target_plans(
+            &[selected(&pkg, &cfg)],
+            &ws,
+            &HashSet::new(),
+            TargetPlanRequest::default(),
+            &env,
+            &mut eval,
+        )?;
+
+        assert_eq!(
+            triples(&plans.plans.iter().collect::<Vec<_>>()),
+            ["host", "wasm"]
         );
         Ok(())
     }
@@ -1938,7 +2027,6 @@ mod test {
             },
             crate::config::resolve::ResolvePolicy {
                 default_diagnostics_allowed: true,
-                default_targets_enabled: true,
             },
         ) else {
             eyre::bail!("expected conflicting workspace target flags to fail");

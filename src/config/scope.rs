@@ -1,6 +1,6 @@
 use super::{
-    Config, FeatureMatrixPatch, FlagConfig, ScopeConfig, TargetOverride, WorkspaceConfig,
-    WorkspaceTargetOverride,
+    Config, FeatureMatrixPatch, FlagConfig, ScopeConfig, SectionConfig, TargetOverride,
+    WorkspaceConfig, WorkspaceTargetOverride,
 };
 use crate::config::EnvPatch;
 use crate::config::patch::{StringSetPatch, TargetListPatch};
@@ -248,6 +248,19 @@ fn target_command_entries<'a>(
 /// A built-in short form such as `b` falls back to its full command's entry
 /// only when no alias replaced it; once `b = "test"` expands, the resolved
 /// `test` supplies the policy, since that is the command Cargo runs.
+impl SectionConfig {
+    /// Whether the section can change which targets the command is expanded to.
+    pub(crate) fn decides_expansion(&self, raw: Option<&str>, resolved: Option<&str>) -> bool {
+        let command = selected_command_entry(raw, resolved, &self.subcommands);
+        let decides = |scope: &ScopeConfig| {
+            !scope.should_inherit()
+                || scope.expand_targets.is_some()
+                || scope.flags.no_targets.is_some()
+        };
+        decides(&self.settings) || command.is_some_and(|(_, scope)| decides(scope))
+    }
+}
+
 fn selected_command_entry<'a>(
     raw: Option<&str>,
     resolved: Option<&str>,

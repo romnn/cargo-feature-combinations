@@ -274,3 +274,240 @@ fn failing_to_ask_cargo_is_an_error() -> eyre::Result<()> {
     assert!(stderr.contains("no-such-target"), "{stderr}");
     Ok(())
 }
+
+/// The matrix comes from the manifests alone, so nothing is resolved, downloaded or written.
+#[test_util::test]
+fn planning_does_not_resolve_dependencies() -> eyre::Result<()> {
+    let package = single_crate(indoc::indoc! {r#"
+        [package]
+        name = "app"
+        version = "0.1.0"
+        edition = "2021"
+
+        [features]
+        a = []
+
+        [dependencies]
+        foo = "1"
+    "#})?;
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-fc"))
+        .args(["fc", "matrix"])
+        // Without an index, Cargo cannot know the dependency.
+        .env("CARGO_HOME", package.child("cargo-home").path())
+        .env("CARGO_NET_OFFLINE", "true")
+        .current_dir(package.path())
+        .output()?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!package.child("Cargo.lock").path().exists());
+    Ok(())
+}
+
+/// A package without dependencies that lists `targets`, and turns `test` on or off in general and
+/// for wasm.
+fn expanding(targets: &str, general: bool, wasm: bool) -> eyre::Result<TempDir> {
+    single_crate(&indoc::formatdoc! {r#"
+        [package]
+        name = "app"
+        version = "0.1.0"
+        edition = "2021"
+
+        [package.metadata.cargo-fc]
+        targets = {targets}
+        [package.metadata.cargo-fc.subcommands.test]
+        expand_targets = {general}
+        [package.metadata.cargo-fc.target.'cfg(target_arch = "wasm32")'.subcommands.test]
+        expand_targets = {wasm}
+    "#})
+}
+
+/// The general setting decides whether the command runs for the host, and a target section adds or
+/// removes its own target.
+#[test_util::test]
+fn target_section_turns_expansion_back_on() -> eyre::Result<()> {
+    let (host, wasm, freebsd) = ("host", "wasm32-unknown-unknown", "x86_64-unknown-freebsd");
+    let all = r#"["host-tuple", "wasm32-unknown-unknown", "x86_64-unknown-freebsd"]"#;
+    let only_wasm = r#"["wasm32-unknown-unknown"]"#;
+    let host_triple = TargetEnvironment::detect(None, CargoTargets::default())
+        .host
+        .ok_or_else(|| eyre::eyre!("no host"))?;
+
+    for (targets, general, on_wasm, expected) in [
+        (all, false, true, &[host, wasm][..]),
+        (all, true, false, &[host, freebsd]),
+        (all, false, false, &[host]),
+        (all, true, true, &[host, wasm, freebsd]),
+        // The host does not have to be listed for a command that runs there anyway.
+        (only_wasm, false, true, &[host, wasm]),
+        (only_wasm, true, true, &[wasm]),
+        // Without any target left, the command runs for the host.
+        (only_wasm, true, false, &[host]),
+    ] {
+        let package = expanding(targets, general, on_wasm)?;
+        let planned: Vec<String> = rows(&package, &["matrix", "test", "--packages-only"])?
+            .into_iter()
+            .map(|(target, _)| target.replace(host_triple.as_str(), host))
+            .collect();
+        sim_assert_eq!(planned, expected, "{targets} {general} {on_wasm}");
+    }
+    Ok(())
+}
+
+/// A run builds the target of its row and no other, so that a failure is reported for its target.
+/// Without a `--target` flag, Cargo builds every target of `build.target` in one run.
+#[cfg(unix)]
+#[test_util::test]
+fn each_run_builds_the_target_of_its_row_alone() -> eyre::Result<()> {
+    /// The `--target` flags that each run of `cargo fc <args>` passes to Cargo.
+    fn target_flags(package: &TempDir, args: &[&str]) -> eyre::Result<Vec<Vec<String>>> {
+        // Stands in for Cargo, and writes down its arguments next to itself.
+        let driver = package.child("driver");
+        driver.write_str(indoc::indoc! {r#"
+            #!/bin/sh
+            printf '%s\n' "$@" end-of-run >> "$0.runs"
+        "#})?;
+        std::fs::set_permissions(
+            driver.path(),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )?;
+        let runs = package.child("driver.runs");
+        if runs.path().exists() {
+            std::fs::remove_file(runs.path())?;
+        }
+
+        let driver_path = driver.path().to_string_lossy();
+        let output = cargo_fc(package, &[&["--driver", &driver_path], args].concat())?;
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        let recorded = std::fs::read_to_string(runs.path())?;
+        let mut flags = Vec::new();
+        let mut targets = Vec::new();
+        let mut recorded = recorded.lines();
+        while let Some(arg) = recorded.next() {
+            match arg {
+                "--target" => targets.extend(recorded.next().map(String::from)),
+                "end-of-run" => flags.push(std::mem::take(&mut targets)),
+                _ => {}
+            }
+        }
+        Ok(flags)
+    }
+
+    let (wasm, freebsd) = ("wasm32-unknown-unknown", "x86_64-unknown-freebsd");
+    let host = TargetEnvironment::detect(None, CargoTargets::default())
+        .host_target()?
+        .to_string();
+    let host = host.as_str();
+
+    for (cargo_targets, expected) in [
+        // Without a flag, Cargo builds the host alone
+        (&[][..], &[(host, &[][..]), (wasm, &[wasm])][..]),
+        // The section adds a target that Cargo builds anyway
+        (&[host, wasm], &[(host, &[host]), (wasm, &[wasm])]),
+        // The section adds another target
+        (
+            &[host, freebsd],
+            &[(host, &[host]), (freebsd, &[freebsd]), (wasm, &[wasm])],
+        ),
+    ] {
+        // In general `test` ignores the list, and the wasm section turns it back on.
+        let package = expanding(r#"["wasm32-unknown-unknown"]"#, false, true)?;
+        if !cargo_targets.is_empty() {
+            package
+                .child(".cargo/config.toml")
+                .write_str(&format!("build.target = {cargo_targets:?}"))?;
+        }
+        let (expected_rows, expected_flags): (Vec<&str>, Vec<&[&str]>) =
+            expected.iter().copied().unzip();
+
+        let planned: Vec<String> = rows(&package, &["matrix", "test", "--packages-only"])?
+            .into_iter()
+            .map(|(target, _)| target)
+            .collect();
+
+        sim_assert_eq!(planned, expected_rows, "{cargo_targets:?}");
+        sim_assert_eq!(
+            target_flags(&package, &["test"])?,
+            expected_flags,
+            "{cargo_targets:?}"
+        );
+        // One run for all rows names each of their targets
+        sim_assert_eq!(
+            target_flags(&package, &["test", "--aggregate-targets"])?,
+            [planned],
+            "{cargo_targets:?}"
+        );
+    }
+    Ok(())
+}
+
+/// `rustc` is only asked about the targets that a command builds, since it may not know others.
+#[test_util::test]
+fn target_that_is_not_built_may_be_unknown() -> eyre::Result<()> {
+    let package = single_crate(indoc::indoc! {r#"
+        [package]
+        name = "app"
+        version = "0.1.0"
+        edition = "2021"
+
+        [features]
+        a = []
+
+        [package.metadata.cargo-fc]
+        targets = ["not-a-real-target"]
+        [package.metadata.cargo-fc.subcommands.build]
+        expand_targets = false
+        [package.metadata.cargo-fc.target.'cfg(windows)']
+        exclude_features = ["a"]
+        [package.metadata.cargo-fc.target.'cfg(windows)'.subcommands.check]
+        expand_targets = false
+    "#})?;
+
+    for args in [
+        &["matrix", "build"][..],
+        &["matrix", "--no-targets", "check"],
+    ] {
+        let targets = rows(&package, &[args, &["--packages-only"]].concat())?;
+        assert_eq!(targets.len(), 1, "{args:?}");
+    }
+    Ok(())
+}
+
+/// Leaving out configured targets is reported, unless a setting or a flag asks for it.
+#[test_util::test]
+fn ignored_targets_are_reported_unless_on_purpose() -> eyre::Result<()> {
+    const LOSES_OPT_IN: &str = indoc::indoc! {r#"
+        subcommands.tree.expand_targets = true
+        target.'cfg(target_arch = "wasm32")'.subcommands.tree.inherit = false
+    "#};
+    for (config, args, reported) in [
+        ("", &["tree"][..], true),
+        ("", &["--no-targets", "tree"], false),
+        ("subcommands.tree.expand_targets = false", &["tree"], false),
+        (LOSES_OPT_IN, &["tree"], true),
+    ] {
+        let package = single_crate(&indoc::formatdoc! {r#"
+            [package]
+            name = "app"
+            version = "0.1.0"
+            edition = "2021"
+
+            [package.metadata.cargo-fc]
+            targets = ["wasm32-unknown-unknown"]
+            {config}
+        "#})?;
+
+        let output = cargo_fc(&package, args)?;
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{config} {args:?}: {stderr}");
+        assert_eq!(
+            stderr.contains("not passing configured targets to cargo command `tree`"),
+            reported,
+            "{config} {args:?}: {stderr}"
+        );
+    }
+    Ok(())
+}

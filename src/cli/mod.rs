@@ -94,9 +94,9 @@ pub struct Options {
     /// command line and from the cargo alias it names.
     ///
     /// Besides being forwarded to every spawned cargo process, these must
-    /// also constrain the `cargo metadata` discovery step: resolving
-    /// dependency metadata may otherwise update `Cargo.lock`, defeating
-    /// `--locked` before the first real cargo invocation runs.
+    /// also constrain the `cargo tree` calls that plan the run: they may
+    /// otherwise update `Cargo.lock`, defeating `--locked` before the first
+    /// real cargo invocation runs.
     pub locking_flags: Vec<String>,
     /// Explicit cargo-fc flag overrides provided by CLI flags or environment.
     pub flags: FlagConfig,
@@ -506,16 +506,16 @@ fn terminal_flag_command(arg: &str, state: SubcommandState) -> eyre::Result<Opti
     Ok(Some(command))
 }
 
-/// Cargo's lockfile flags, honored by `cargo metadata` as well as by every
-/// spawned cargo process.
+/// Cargo's lockfile flags, honored by `cargo tree` as well as by every spawned
+/// cargo process.
 pub(crate) fn is_locking_flag(arg: &str) -> bool {
     matches!(arg, "--frozen" | "--locked" | "--offline")
 }
 
 impl Options {
     pub(crate) fn record_locking_flag(&mut self, arg: &str) {
-        // Repeating a flag is legal for cargo, but one copy is enough for the
-        // metadata invocation.
+        // Repeating a flag is legal for cargo, but one copy is enough for
+        // `cargo tree`.
         if !self.locking_flags.iter().any(|flag| flag == arg) {
             self.locking_flags.push(arg.to_string());
         }
@@ -616,8 +616,8 @@ fn consume_matrix_arg(
     matrix_tail: &mut MatrixTail,
 ) -> eyre::Result<Option<usize>> {
     if is_locking_flag(arg) {
-        // Nothing is spawned, but the flags still constrain the
-        // `cargo metadata` step the matrix is built from.
+        // Nothing is built, but the flags still constrain the `cargo tree`
+        // calls the matrix is built from.
         options.record_locking_flag(arg);
         return Ok(Some(1));
     }
@@ -1111,11 +1111,11 @@ mod test {
         Ok(())
     }
 
-    /// `cargo metadata` resolves dependencies itself, so the lockfile flags
-    /// must reach it too or `--locked` could still update Cargo.lock during
-    /// discovery. They also stay in the forwarded args for the spawned cargo.
+    /// `cargo tree` resolves dependencies itself, so the lockfile flags must
+    /// reach it too or `--locked` could still update Cargo.lock during planning.
+    /// They also stay in the forwarded args for the spawned cargo.
     #[test_util::test]
-    fn parse_locking_flags_reach_metadata_and_cargo() -> eyre::Result<()> {
+    fn parse_locking_flags_reach_planning_and_cargo() -> eyre::Result<()> {
         let (options, forwarded) = parse_args(&["check", "--locked", "--offline"])?;
         sim_assert_eq!(options.locking_flags, vec!["--locked", "--offline"]);
         sim_assert_eq!(
