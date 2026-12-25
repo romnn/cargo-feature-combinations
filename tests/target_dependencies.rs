@@ -354,6 +354,95 @@ fn target_section_turns_expansion_back_on() -> eyre::Result<()> {
     Ok(())
 }
 
+/// A run builds the target of its row and no other, so that a failure is reported for its target.
+/// Without a `--target` flag, Cargo builds every target of `build.target` in one run.
+#[cfg(unix)]
+#[test_util::test]
+fn each_run_builds_the_target_of_its_row_alone() -> eyre::Result<()> {
+    /// The `--target` flags that each run of `cargo fc <args>` passes to Cargo.
+    fn target_flags(package: &TempDir, args: &[&str]) -> eyre::Result<Vec<Vec<String>>> {
+        // Stands in for Cargo, and writes down its arguments next to itself.
+        let driver = package.child("driver");
+        driver.write_str(indoc::indoc! {r#"
+            #!/bin/sh
+            printf '%s\n' "$@" end-of-run >> "$0.runs"
+        "#})?;
+        std::fs::set_permissions(
+            driver.path(),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )?;
+        let runs = package.child("driver.runs");
+        if runs.path().exists() {
+            std::fs::remove_file(runs.path())?;
+        }
+
+        let driver_path = driver.path().to_string_lossy();
+        let output = cargo_fc(package, &[&["--driver", &driver_path], args].concat())?;
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        let recorded = std::fs::read_to_string(runs.path())?;
+        let mut flags = Vec::new();
+        let mut targets = Vec::new();
+        let mut recorded = recorded.lines();
+        while let Some(arg) = recorded.next() {
+            match arg {
+                "--target" => targets.extend(recorded.next().map(String::from)),
+                "end-of-run" => flags.push(std::mem::take(&mut targets)),
+                _ => {}
+            }
+        }
+        Ok(flags)
+    }
+
+    let (wasm, freebsd) = ("wasm32-unknown-unknown", "x86_64-unknown-freebsd");
+    let host = TargetEnvironment::detect(None, CargoTargets::default())
+        .host_target()?
+        .to_string();
+    let host = host.as_str();
+
+    for (cargo_targets, expected) in [
+        // Without a flag, Cargo builds the host alone
+        (&[][..], &[(host, &[][..]), (wasm, &[wasm])][..]),
+        // The section adds a target that Cargo builds anyway
+        (&[host, wasm], &[(host, &[host]), (wasm, &[wasm])]),
+        // The section adds another target
+        (
+            &[host, freebsd],
+            &[(host, &[host]), (freebsd, &[freebsd]), (wasm, &[wasm])],
+        ),
+    ] {
+        // In general `test` ignores the list, and the wasm section turns it back on.
+        let package = expanding(r#"["wasm32-unknown-unknown"]"#, false, true)?;
+        if !cargo_targets.is_empty() {
+            package
+                .child(".cargo/config.toml")
+                .write_str(&format!("build.target = {cargo_targets:?}"))?;
+        }
+        let (expected_rows, expected_flags): (Vec<&str>, Vec<&[&str]>) =
+            expected.iter().copied().unzip();
+
+        let planned: Vec<String> = rows(&package, &["matrix", "test", "--packages-only"])?
+            .into_iter()
+            .map(|(target, _)| target)
+            .collect();
+
+        sim_assert_eq!(planned, expected_rows, "{cargo_targets:?}");
+        sim_assert_eq!(
+            target_flags(&package, &["test"])?,
+            expected_flags,
+            "{cargo_targets:?}"
+        );
+        // One run for all rows names each of their targets
+        sim_assert_eq!(
+            target_flags(&package, &["test", "--aggregate-targets"])?,
+            [planned],
+            "{cargo_targets:?}"
+        );
+    }
+    Ok(())
+}
+
 /// `rustc` is only asked about the targets that a command builds, since it may not know others.
 #[test_util::test]
 fn target_that_is_not_built_may_be_unknown() -> eyre::Result<()> {

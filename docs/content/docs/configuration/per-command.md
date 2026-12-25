@@ -109,7 +109,7 @@ expand_targets = false
 expand_targets = true
 ```
 
-The first setting makes `test` run once without a `--target` flag, which is a run for the host, and the second one adds wasm.
+The first setting makes `test` ignore the list and run for the host, or whichever target Cargo itself is configured for. The second one adds wasm.
 
 > [!NOTE]
 > **Scope note.** Feature sets are per package, so the feature-matrix keys are only accepted in **package**-scope subcommand tables. Workspace-scope subcommand tables (`[workspace.metadata.cargo-fc.subcommands.<command>]`) accept the `targets` capability, `expand_targets`, `driver`, `env`, and `cargo fc` flags.

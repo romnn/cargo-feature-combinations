@@ -69,6 +69,8 @@ pub struct TargetPlans<'a> {
 }
 
 /// One assignment per target Cargo builds for without a `--target` flag.
+///
+/// A run without the flag builds all of them, so each of several names its target to Cargo.
 fn fallback_assignments(
     env: &TargetEnvironment,
     show_target: bool,
@@ -89,10 +91,11 @@ fn fallback_assignments(
         .collect())
 }
 
-/// The assignment for a command that takes no `--target` flag.
+/// The only assignment of a package for which the command passes no `--target` flag.
 ///
 /// Of several targets, all of which Cargo then builds at once, the plan follows
 /// the first.
+/// Next to another assignment, this run could build the target of that one as well.
 fn single_fallback_assignment(env: &TargetEnvironment) -> eyre::Result<PackageTargetAssignment> {
     let target = env
         .default_targets()?
@@ -197,20 +200,20 @@ fn matching_workspace_overrides<'a>(
 /// Resolve the targets the command builds one selected package for. CLI
 /// `--target` is a global override handled by the caller.
 ///
-/// In general, the command either builds every configured target, or runs once
-/// without a `--target` flag. A target section can then remove a target or add one.
+/// In general, the command either builds every configured target, or runs as it
+/// would without them, for the targets Cargo builds by default.
+/// A target section can then remove a target or add one.
+///
+/// No run may build the target of another assignment.
+/// So the default targets get an assignment each wherever the command passes
+/// `--target` for a target of the package.
+/// Elsewhere they share the one run of the package, which cannot be split.
 fn configured_targets<'a>(
     selected: &SelectedPackage<'a>,
     chain: TargetsChainContext<'_>,
     env: &TargetEnvironment,
     evaluator: &mut impl CfgEvaluator,
 ) -> eyre::Result<PackageTargets<'a>> {
-    let mut out = PackageTargets {
-        package: selected.package,
-        config: selected.config,
-        targets: Vec::new(),
-        ignores_configured_targets: false,
-    };
     let resolution = chain.targets_list(Some(selected.config), env)?;
     let source = if resolution.package_touched {
         TargetSource::PackageConfig
@@ -226,6 +229,8 @@ fn configured_targets<'a>(
         .values()
         .chain(selected.config.targets.values())
         .any(|section| section.decides_expansion(chain.raw_command, chain.resolved_command));
+    let mut configured = Vec::new();
+    let mut ignores_configured_targets = false;
     for triple in resolution.targets {
         let decision = if sections_decide {
             chain.expansion_for(selected.config, &triple, evaluator)?
@@ -233,31 +238,44 @@ fn configured_targets<'a>(
             general
         };
         if decision.enabled {
-            out.targets.push(PackageTargetAssignment {
+            configured.push(PackageTargetAssignment {
                 target: EffectiveTarget { triple, source },
                 show_target: true,
             });
         } else {
-            out.ignores_configured_targets |= !decision.explicit;
+            ignores_configured_targets |= !decision.explicit;
         }
     }
-    out.ignores_configured_targets &= out.targets.is_empty();
+    ignores_configured_targets &= configured.is_empty();
 
-    if !general.enabled {
-        let default = single_fallback_assignment(env)?;
-        let is_planned =
-            |planned: &PackageTargetAssignment| planned.target.triple == default.target.triple;
-        if !out.targets.iter().any(is_planned) {
-            out.targets.insert(0, default);
-        }
-    } else if out.targets.is_empty() {
-        // No configured targets, or none left. `show_target` is `patched` — true
-        // when any configured `targets` patch applied, such as an explicit
-        // `targets = []` opt-out — so the fallback is attributed as configured
-        // rather than as the implicit host default.
-        out.targets = fallback_assignments(env, resolution.patched)?;
-    }
-    Ok(out)
+    let defaults = match (general.enabled, configured.is_empty()) {
+        // The command runs for its configured targets alone.
+        (true, false) => Vec::new(),
+        // The command passes `--target` for no target of the package.
+        (false, true) => vec![single_fallback_assignment(env)?],
+        // No configured targets, or none left.
+        // `show_target` is `patched` — true when any configured `targets` patch
+        // applied, such as an explicit `targets = []` opt-out — so the fallback is
+        // attributed as configured rather than as the implicit host default.
+        (true, true) => fallback_assignments(env, resolution.patched)?,
+        // A target section adds its target to a command that ignores the list in general.
+        (false, false) => fallback_assignments(env, false)?,
+    };
+    let is_configured = |default: &PackageTargetAssignment| {
+        let mut triples = configured.iter().map(|planned| &planned.target.triple);
+        triples.any(|triple| triple == &default.target.triple)
+    };
+    let mut targets: Vec<PackageTargetAssignment> = defaults
+        .into_iter()
+        .filter(|default| !is_configured(default))
+        .collect();
+    targets.extend(configured);
+    Ok(PackageTargets {
+        package: selected.package,
+        config: selected.config,
+        targets,
+        ignores_configured_targets,
+    })
 }
 
 /// Render a package's configured `targets` list the way it appears in the
@@ -454,8 +472,10 @@ pub struct TargetPlanRequest<'a> {
 /// Build the target plans for an invocation.
 ///
 /// Each configured target is kept or dropped by the settings that apply to it.
-/// A package also gets the target Cargo builds for by default when the command
+/// A package also gets the targets Cargo builds for by default when the command
 /// is not expanded in general, or when no configured target is left.
+/// Several of them get a row each, unless the command passes `--target` for no
+/// target of the package: it then runs once, and the plan follows the first.
 /// Workspace target overrides (`exclude_packages` patches) still apply to every
 /// concrete target, including single-target invocations.
 ///
