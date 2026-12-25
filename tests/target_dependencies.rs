@@ -385,3 +385,40 @@ fn target_that_is_not_built_may_be_unknown() -> eyre::Result<()> {
     }
     Ok(())
 }
+
+/// Leaving out configured targets is reported, unless a setting or a flag asks for it.
+#[test_util::test]
+fn ignored_targets_are_reported_unless_on_purpose() -> eyre::Result<()> {
+    const LOSES_OPT_IN: &str = indoc::indoc! {r#"
+        subcommands.tree.expand_targets = true
+        target.'cfg(target_arch = "wasm32")'.subcommands.tree.inherit = false
+    "#};
+    for (config, args, reported) in [
+        ("", &["tree"][..], true),
+        ("", &["--no-targets", "tree"], false),
+        ("subcommands.tree.expand_targets = false", &["tree"], false),
+        (LOSES_OPT_IN, &["tree"], true),
+    ] {
+        let package = single_crate(&indoc::formatdoc! {r#"
+            [package]
+            name = "app"
+            version = "0.1.0"
+            edition = "2021"
+
+            [package.metadata.cargo-fc]
+            targets = ["wasm32-unknown-unknown"]
+            {config}
+        "#})?;
+
+        let output = cargo_fc(&package, args)?;
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{config} {args:?}: {stderr}");
+        assert_eq!(
+            stderr.contains("not passing configured targets to cargo command `tree`"),
+            reported,
+            "{config} {args:?}: {stderr}"
+        );
+    }
+    Ok(())
+}
