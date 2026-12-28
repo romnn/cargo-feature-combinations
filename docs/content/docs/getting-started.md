@@ -47,7 +47,7 @@ dependency versions of the release. Check that it is on your `PATH`:
 
 ```console
 $ cargo fc version
-cargo-fc v0.10.0
+cargo-fc v0.11.0
 ```
 
 If cargo answers with ``error: no such command: `fc` ``, add Cargo's binary directory, `~/.cargo/bin` by default, to

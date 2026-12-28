@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.11.0]
+
 ### Changed
 
 - `mutually_exclusive_features` now counts the group members a combination
